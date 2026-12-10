@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "target": "ES2023",
+    "allowJs": false,
+    "paths": {
+      "@rp/ranker": ["../../packages/ranker/src/index.ts"],
+      "@rp/ranker/fixtures": ["../../packages/ranker/src/fixtures/dc.ts"]
+    }
+  },
+  "include": ["agent/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+}

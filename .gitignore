@@ -1,0 +1,13 @@
+node_modules
+.next
+dist
+.eve
+.output
+.env
+.env.local
+*.log
+*.tsbuildinfo
+playwright-report
+test-results
+.DS_Store
+.vercel

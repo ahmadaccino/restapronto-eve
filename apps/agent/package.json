@@ -1,0 +1,33 @@
+{
+  "name": "@rp/agent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eve": "eve",
+    "dev": "eve dev",
+    "build": "eve build",
+    "start": "eve start",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "prove:eve": "node scripts/prove-eve.mjs",
+    "prove:deadline": "node scripts/prove-deadline.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^4.0.136",
+    "@ai-sdk/openai-compatible": "^3.0.102",
+    "@chat-adapter/state-memory": "^4.47.0",
+    "@rp/ranker": "workspace:*",
+    "@vercel/blob": "^2.9.0",
+    "chat": "^4.47.0",
+    "eve": "1.10.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "optionalDependencies": {
+    "chat-adapter-sendblue": "^0.2.0"
+  }
+}
