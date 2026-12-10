@@ -83,7 +83,7 @@ Built for the **eve Builder Challenge** (deadline Dec 11, 2026). Stack: eve 1.10
 | `apps/agent` | eve agent: chat channel, durable workflow tool, taste API |
 | `apps/web` | Next.js landing, tap-only form, results board |
 | `artifacts/` | Playwright screenshots at 390 and 1440 |
-| `scripts/public-proxy.mjs` | One public host for the local demo (`/eve/*` → agent, rest → web) |
+| `scripts/public-proxy.ts` | One public host for the local demo (`/eve/*` → agent, rest → web), on `Bun.serve` |
 
 ---
 
@@ -102,7 +102,7 @@ would kill a normal request handler:
 - **Every side effect is a `"use step"`** (file writes, HTTP posts, discovery).
   eve bundles the workflow body separately and rejects Node builtins there, so
   the body imports only pure helpers.
-- **A restart does not lose the round.** `node scripts/prove-eve.mjs` SIGKILLs the
+- **A restart does not lose the round.** `bun apps/agent/scripts/prove-eve.ts` SIGKILLs the
   process mid-wait, starts a new one against the same state directory, and asserts
   the third submission still produces the post.
 
@@ -189,11 +189,17 @@ corepack pnpm env:check                               # validates both against .
 corepack pnpm --filter web build
 corepack pnpm --filter @rp/agent build
 
-./apps/agent/scripts/run-local.sh     # eve on :2000
-./apps/web/scripts/run-local.sh       # Next on :3100
-node scripts/public-proxy.mjs         # :8080, one origin for both
+bun apps/agent/scripts/run-local.ts   # eve on :2000
+bun apps/web/scripts/run-local.ts     # Next on :3100
+bun scripts/public-proxy.ts           # :8080, one origin for both
 cloudflared tunnel --url http://127.0.0.1:8080
 ```
+
+Every script in `scripts/` is TypeScript and runs on Bun (`bun <file>`), using
+Bun's own APIs (`Bun.file`/`Bun.write`, `Bun.serve`, `Bun.spawn`, `Bun.$`,
+`Bun.sleep`). The apps themselves still run on Node — Next, eve and Vercel — so
+app code keeps `node:fs` where a Bun-only API would not exist there. Tests stay
+on Vitest.
 
 Then register the webhook (the URL is the tunnel plus `/eve/v1/sendblue`):
 
@@ -210,7 +216,7 @@ Varlock's typed `ENV` instead of raw `process.env`:
 - `apps/web/.env.schema` — loaded by the Varlock Next.js integration; the
   `@next/env` override lives in `pnpm-workspace.yaml`.
 - `apps/agent/.env.schema` — loaded with `varlock run` (`pnpm dev`, `pnpm start`,
-  `scripts/run-local.sh`). A Vercel function has no varlock CLI, so
+  `scripts/run-local.ts`). A Vercel function has no varlock CLI, so
   `lib/env.ts` falls back to `process.env` there with the same defaults.
 
 `pnpm env:check` loads and validates both. Values live only in `.env.local`
@@ -240,10 +246,10 @@ a key. `.env.example` is only a list of names; `.env.schema` is authoritative.
 ```bash
 # 1. three real people fill the live form (Playwright, three geolocations)
 GROUP_ID=grp_xxx GROUP_TOKEN=rp-taste-grp_xxx \
-  node apps/web/scripts/demo-e2e.mjs
+  bun apps/web/scripts/demo-e2e.ts
 
 # 2. screenshots at both widths
-BOARD_GROUP_ID=grp_xxx node apps/web/scripts/screenshots.mjs
+BOARD_GROUP_ID=grp_xxx bun apps/web/scripts/screenshots.ts
 
 # 3. the ranker alone, against the fixture
 corepack pnpm rank

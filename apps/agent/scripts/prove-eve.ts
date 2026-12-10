@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Proves the eve wiring locally, against a real eve server, with no model key and
  * no provider credentials.
@@ -13,19 +13,38 @@
  *   7. POSTs the third submission, which must resume the hook and finish the run,
  *   8. asserts the transcript contains the ranked shortlist.
  *
- * Usage: node scripts/prove-eve.mjs [--keep-artifacts]
+ * Usage: bun apps/agent/scripts/prove-eve.ts [--keep-artifacts]
  */
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
-import { createServer } from "node:net";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+interface TranscriptLine {
+  id: string;
+  threadId: string;
+  text: string;
+  at: string;
+}
+
+interface Submission {
+  name: string;
+  diets: string[];
+  cuisines: Record<string, string>;
+  budget: number;
+  vibes: string[];
+}
+
+interface ServerHandle {
+  child: ChildProcess;
+  logs: string[];
+}
 
 const BASE_PORT = Number(process.env.PROVE_PORT ?? 2311);
 const stateDir = mkdtempSync(join(tmpdir(), "rp-prove-"));
 let PORT = BASE_PORT;
 let BASE = `http://127.0.0.1:${PORT}`;
-const submissions = [
+const submissions: Submission[] = [
   {
     name: "Aisha",
     diets: ["halal"],
@@ -49,40 +68,50 @@ const submissions = [
   },
 ];
 
-const steps = [];
-function log(step, detail) {
+const steps: { step: string; detail: string }[] = [];
+
+function log(step: string, detail: string): void {
   steps.push({ step, detail });
   console.log(`\n▸ ${step}\n  ${detail.replace(/\n/g, "\n  ")}`);
 }
-function fail(message) {
+
+function fail(message: string): never {
   console.error(`\n✗ ${message}`);
   process.exit(1);
 }
 
-/** Picks a free port, starting at BASE_PORT, so a leftover listener cannot poison the run. */
-async function pickFreePortFrom(start) {
+/** A bind on the port is the honest check; Bun.serve throws when it is taken. */
+function isPortFree(port: number): boolean {
+  try {
+    const probe = Bun.serve({ hostname: "0.0.0.0", port, fetch: () => new Response(null) });
+    probe.stop(true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Picks a free port, starting at `start`, so a leftover listener cannot poison the run. */
+function pickFreePortFrom(start: number): number {
   for (let port = start; port < start + 50; port += 1) {
-    const free = await new Promise((resolve) => {
-      const server = createServer();
-      server.once("error", () => resolve(false));
-      server.once("listening", () => server.close(() => resolve(true)));
-      server.listen(port, "0.0.0.0");
-    });
-    if (free) return port;
+    if (isPortFree(port)) return port;
   }
   throw new Error("no free port found");
 }
 
-function startServer() {
+function startServer(): ServerHandle {
+  // `eve start` spawns the server as a child, so the wrapper must own a process
+  // group (detached) for `stopServer` to reach the listener. Bun.spawn has no
+  // process-group option, and node:child_process' spawn runs fine under Bun.
   const child = spawn("./node_modules/.bin/eve", ["start"], {
-    cwd: new URL("..", import.meta.url).pathname,
+    cwd: join(import.meta.dir, ".."),
     env: {
       ...process.env,
       PORT: String(PORT),
       RP_STATE_DIR: stateDir,
       // Isolated workflow world: a run killed mid-flight is stranded forever, and
       // a shared world would replay those leftovers into this run's transcript.
-      WORKFLOW_LOCAL_DATA_DIR: join(stateDir, 'workflow-data'),
+      WORKFLOW_LOCAL_DATA_DIR: join(stateDir, "workflow-data"),
       EVE_MOCK_AUTHORED_MODELS: "1",
       RP_POC_ALLOW_ANONYMOUS: "1",
     },
@@ -91,52 +120,42 @@ function startServer() {
     // wrapper alone would leave the listener holding the port.
     detached: true,
   });
-  const logs = [];
-  child.stdout.on("data", (chunk) => logs.push(String(chunk)));
-  child.stderr.on("data", (chunk) => logs.push(String(chunk)));
+  const logs: string[] = [];
+  child.stdout?.on("data", (chunk) => logs.push(String(chunk)));
+  child.stderr?.on("data", (chunk) => logs.push(String(chunk)));
   return { child, logs };
 }
 
-async function stopServer(server, signal = "SIGKILL") {
+async function stopServer(server: ServerHandle, signal: NodeJS.Signals = "SIGKILL"): Promise<void> {
   try {
-    process.kill(-server.child.pid, signal);
+    process.kill(-server.child.pid!, signal);
   } catch {
     /* already gone */
   }
   const started = Date.now();
   while (Date.now() - started < 15_000) {
     if (!server.child.pid || server.child.exitCode !== null || server.child.signalCode !== null) return;
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await Bun.sleep(200);
   }
 }
 
-async function waitForReady(logs, timeoutMs = 90_000) {
+async function waitForReady(logs: string[], timeoutMs = 90_000): Promise<void> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (logs.join("").includes("server listening")) return;
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await Bun.sleep(250);
   }
   fail(`server did not become ready in ${timeoutMs}ms\n${logs.join("")}`);
 }
 
-async function waitForTranscript(count, timeoutMs = 60_000) {
-  const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    const lines = readTranscript();
-    if (lines.length >= count) return lines;
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  }
-  return readTranscript();
-}
-
-function readTranscript() {
-  const path = join(stateDir, "transcript.jsonl");
-  if (!existsSync(path)) return [];
-  const byId = new Map();
-  for (const line of readFileSync(path, "utf8").split("\n")) {
+async function readTranscript(): Promise<TranscriptLine[]> {
+  const file = Bun.file(join(stateDir, "transcript.jsonl"));
+  if (!(await file.exists())) return [];
+  const byId = new Map<string, TranscriptLine>();
+  for (const line of (await file.text()).split("\n")) {
     if (!line.trim()) continue;
     try {
-      const parsed = JSON.parse(line);
+      const parsed = JSON.parse(line) as TranscriptLine;
       byId.set(parsed.id, parsed);
     } catch {
       /* torn final line */
@@ -145,17 +164,30 @@ function readTranscript() {
   return [...byId.values()].sort((a, b) => a.at.localeCompare(b.at));
 }
 
-async function submit(groupId, answers) {
+async function waitForTranscript(count: number, timeoutMs = 60_000): Promise<TranscriptLine[]> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const lines = await readTranscript();
+    if (lines.length >= count) return lines;
+    await Bun.sleep(300);
+  }
+  return readTranscript();
+}
+
+async function submit(
+  groupId: string | undefined,
+  answers: Submission,
+): Promise<{ status: number; body: { resumed?: boolean; [key: string]: unknown } }> {
   const response = await fetch(`${BASE}/eve/v1/taste/submit`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ groupId, answers }),
   });
-  const body = await response.json();
+  const body = (await response.json()) as { resumed?: boolean; [key: string]: unknown };
   return { status: response.status, body };
 }
 
-PORT = await pickFreePortFrom(BASE_PORT);
+PORT = pickFreePortFrom(BASE_PORT);
 BASE = `http://127.0.0.1:${PORT}`;
 
 let server = startServer();
@@ -163,13 +195,13 @@ try {
   await waitForReady(server.logs);
   log("eve start (process 1)", `listening on ${BASE} · state ${stateDir}`);
 
-  const created = await fetch(`${BASE}/eve/v1/session`, {
+  const created = (await fetch(`${BASE}/eve/v1/session`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       message: 'start_taste_round with expected to "3" and deadlineMinutes to "9"',
     }),
-  }).then((response) => response.json());
+  }).then((response) => response.json())) as { sessionId?: string };
   if (!created.sessionId) fail(`session not created: ${JSON.stringify(created)}`);
   log("session created", `sessionId=${created.sessionId}`);
 
@@ -177,6 +209,7 @@ try {
   const linkLine = lines.find((line) => line.text.includes("/f/"));
   if (!linkLine) fail(`the workflow never posted a form link\n${server.logs.join("")}`);
   const groupId = /\/f\/([^?\s]+)/.exec(linkLine.text)?.[1];
+  if (!groupId) fail(`no group id in the form link: ${linkLine.text}`);
   log("workflow posted the form link", `${linkLine.text}\ngroupId=${groupId}`);
 
   const first = await submit(groupId, submissions[0]);
@@ -187,8 +220,8 @@ try {
   );
   if (!first.body.resumed || !second.body.resumed) fail("a submission did not reach the hook");
 
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  const afterTwo = readTranscript();
+  await Bun.sleep(500);
+  const afterTwo = await readTranscript();
   if (afterTwo.some((line) => line.text.includes("shortlist"))) {
     fail("the workflow finished before the deadline with only 2 of 3 submissions");
   }
@@ -198,7 +231,7 @@ try {
   if (server.child.exitCode === null && server.child.signalCode === null) {
     fail("process 1 did not actually stop; the restart would prove nothing");
   }
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await Bun.sleep(1_500);
   log(
     "killed process 1 with SIGKILL",
     `exitCode=${server.child.exitCode} signal=${server.child.signalCode} · hook still pending`,
@@ -225,11 +258,12 @@ try {
   }
   log("workflow resumed and posted results after restart", shortlist.text);
 
-  const ranked = readFileSync(join(stateDir, "rounds.json"), "utf8");
+  // The file store writes one document per key: rounds/<groupId>.json.
+  const ranked = await Bun.file(join(stateDir, "rounds", `${groupId}.json`)).text();
   console.log(`\n✓ pass — ${steps.length} checkpoints`);
   if (process.argv.includes("--keep-artifacts")) {
     console.log(`  state kept at ${stateDir}`);
-    console.log(`  rounds.json: ${ranked.length} bytes`);
+    console.log(`  rounds/${groupId}.json: ${ranked.length} bytes`);
   }
 } finally {
   await stopServer(server);

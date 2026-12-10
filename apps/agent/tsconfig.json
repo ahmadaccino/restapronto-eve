@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"],
+    "types": ["node", "bun"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "target": "ES2023",

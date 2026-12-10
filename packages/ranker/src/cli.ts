@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { DC_PEOPLE, DC_RESTAURANTS } from "./fixtures/dc.js";
 import { applyExtraction, firecrawlExtractor } from "./firecrawl.js";
 import { rank } from "./rank.js";
@@ -48,16 +48,14 @@ Fixture data only: the restaurants and menus in src/fixtures/dc.ts are hand-writ
 
 async function loadPeople(path: string | undefined): Promise<Person[]> {
   if (!path) return DC_PEOPLE;
-  const { readFile } = await import("node:fs/promises");
-  const parsed = JSON.parse(await readFile(path, "utf8")) as { people?: Person[] };
+  const parsed = (await Bun.file(path).json()) as { people?: Person[] };
   if (!Array.isArray(parsed.people)) throw new Error(`${path} needs a "people" array`);
   return parsed.people;
 }
 
 async function loadCandidates(path: string | undefined): Promise<Candidate[]> {
   if (!path) return DC_RESTAURANTS;
-  const { readFile } = await import("node:fs/promises");
-  const parsed = JSON.parse(await readFile(path, "utf8")) as { candidates?: Candidate[] };
+  const parsed = (await Bun.file(path).json()) as { candidates?: Candidate[] };
   if (!Array.isArray(parsed.candidates)) throw new Error(`${path} needs a "candidates" array`);
   return parsed.candidates;
 }

@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * End-to-end proof across both apps:
  *
@@ -9,68 +9,83 @@
  * Requirements: the web dev server on WEB_BASE_URL (default 3100).
  * Starts and stops its own eve server on a free port.
  *
- * Usage: node scripts/e2e-form.mjs
+ * Usage: bun apps/web/scripts/e2e-form.ts
  */
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
-import { createServer } from "node:net";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 
 const WEB_BASE_URL = (process.env.WEB_BASE_URL ?? "http://localhost:3100").replace(/\/+$/, "");
 const stateDir = mkdtempSync(join(tmpdir(), "rp-e2e-"));
-const people = ["Aisha", "Dev", "Priya"];
+const people = ["Aisha", "Dev", "Priya"] as const;
+
+interface TranscriptLine {
+  id: string;
+  threadId: string;
+  text: string;
+  at: string;
+}
+
+interface SubmitPayload {
+  answers?: { name: string; diets: string[]; cuisines: Record<string, string> };
+}
 
 /**
  * One verdict per card in deck order (see `CUISINES` in the web app):
  * sushi, mexican, thai, ethiopian, middle eastern, italian, indian, american.
  * Distinct enough to prove the deck actually reaches the ranker.
  */
-const VERDICTS = {
+const VERDICTS: Record<string, string[]> = {
   Aisha: ["fine", "fine", "fine", "love", "love", "fine", "fine", "fine"],
   Dev: ["nope", "love", "fine", "fine", "fine", "fine", "fine", "fine"],
   Priya: ["love", "fine", "fine", "fine", "fine", "fine", "fine", "fine"],
 };
 
-const DIETS = {
+const DIETS: Record<string, string[]> = {
   Aisha: ["halal"],
   Dev: ["vegetarian", "gluten-free"],
   Priya: ["pescatarian"],
 };
 
-function log(step, detail) {
+function log(step: string, detail?: unknown): void {
   console.log(`\n▸ ${step}${detail ? `\n  ${String(detail).replace(/\n/g, "\n  ")}` : ""}`);
 }
-function fail(message) {
+
+function fail(message: string): never {
   console.error(`\n✗ ${message}`);
   process.exit(1);
 }
 
-async function requireFreePort(port) {
-  const free = await new Promise((resolve) => {
-    const server = createServer();
-    server.once("error", () => resolve(false));
-    server.once("listening", () => server.close(() => resolve(true)));
-    server.listen(port, "0.0.0.0");
-  });
-  if (!free) {
-    fail(
-      `port ${port} is busy. The web app is configured to POST to AGENT_BASE_URL ` +
-        `(default http://127.0.0.1:2000), so this script needs that exact port free.`,
-    );
+/** A bind on the exact port is the only honest "is it free" check. */
+function isPortFree(port: number): boolean {
+  try {
+    const probe = Bun.serve({ hostname: "0.0.0.0", port, fetch: () => new Response(null) });
+    probe.stop(true);
+    return true;
+  } catch {
+    return false;
   }
 }
 
 // The web form's submit target comes from the web app's AGENT_BASE_URL, so the
 // agent has to listen where the page points rather than on a random port.
 const port = Number(process.env.E2E_AGENT_PORT ?? 2000);
-await requireFreePort(port);
+if (!isPortFree(port)) {
+  fail(
+    `port ${port} is busy. The web app is configured to POST to AGENT_BASE_URL ` +
+      `(default http://127.0.0.1:2000), so this script needs that exact port free.`,
+  );
+}
 const agentBaseUrl = `http://127.0.0.1:${port}`;
 
-const child = spawn("./node_modules/.bin/eve", ["start"], {
+// `eve start` spawns the server as a child, so the wrapper must own a process
+// group (detached) for the cleanup kill to reach the listener. Bun.spawn has no
+// process-group option, and node:child_process' spawn runs fine under Bun.
+const child: ChildProcess = spawn("./node_modules/.bin/eve", ["start"], {
   // The eve app lives in apps/agent; this script lives in apps/web/scripts.
-  cwd: new URL("../../agent", import.meta.url).pathname,
+  cwd: join(import.meta.dir, "../../agent"),
   env: {
     ...process.env,
     PORT: String(port),
@@ -85,18 +100,18 @@ const child = spawn("./node_modules/.bin/eve", ["start"], {
   stdio: ["ignore", "pipe", "pipe"],
   detached: true,
 });
-const logs = [];
-child.stdout.on("data", (chunk) => logs.push(String(chunk)));
-child.stderr.on("data", (chunk) => logs.push(String(chunk)));
+const logs: string[] = [];
+child.stdout?.on("data", (chunk) => logs.push(String(chunk)));
+child.stderr?.on("data", (chunk) => logs.push(String(chunk)));
 
-function readTranscript() {
-  const path = join(stateDir, "transcript.jsonl");
-  if (!existsSync(path)) return [];
-  const byId = new Map();
-  for (const line of readFileSync(path, "utf8").split("\n")) {
+async function readTranscript(): Promise<TranscriptLine[]> {
+  const file = Bun.file(join(stateDir, "transcript.jsonl"));
+  if (!(await file.exists())) return [];
+  const byId = new Map<string, TranscriptLine>();
+  for (const line of (await file.text()).split("\n")) {
     if (!line.trim()) continue;
     try {
-      const parsed = JSON.parse(line);
+      const parsed = JSON.parse(line) as TranscriptLine;
       byId.set(parsed.id, parsed);
     } catch {
       /* torn line */
@@ -105,31 +120,31 @@ function readTranscript() {
   return [...byId.values()].sort((a, b) => a.at.localeCompare(b.at));
 }
 
-async function waitFor(predicate, timeoutMs, label) {
+async function waitFor<T>(predicate: () => T | Promise<T | undefined>, timeoutMs: number, label: string): Promise<T> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const value = await predicate();
     if (value) return value;
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await Bun.sleep(300);
   }
-  fail(`timed out waiting for ${label}\n${logs.join("")}`);
+  return fail(`timed out waiting for ${label}\n${logs.join("")}`);
 }
 
 try {
-  await waitFor(() => logs.join("").includes("server listening"), 90_000, "eve server");
+  await waitFor(() => (logs.join("").includes("server listening") ? true : undefined), 90_000, "eve server");
   log("eve agent up", agentBaseUrl);
 
-  const session = await fetch(`${agentBaseUrl}/eve/v1/session`, {
+  const session = (await fetch(`${agentBaseUrl}/eve/v1/session`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       message: 'start_taste_round with expected to "3" and deadlineMinutes to "9"',
     }),
-  }).then((r) => r.json());
+  }).then((r) => r.json())) as { sessionId: string };
   log("agent session created", session.sessionId);
 
   const linkLine = await waitFor(
-    () => readTranscript().find((line) => line.text.includes("/f/")),
+    async () => (await readTranscript()).find((line) => line.text.includes("/f/")),
     60_000,
     "form link in transcript",
   );
@@ -142,10 +157,10 @@ try {
   const page = await context.newPage();
   // Capture each POST so the proof can assert the three people really sent three
   // different answer sets, not the same one three times.
-  const payloads = [];
+  const payloads: SubmitPayload[] = [];
   page.on("request", (request) => {
     if (request.url().includes("/taste/submit")) {
-      payloads.push(JSON.parse(request.postData() ?? "{}"));
+      payloads.push(JSON.parse(request.postData() ?? "{}") as SubmitPayload);
     }
   });
 
@@ -178,7 +193,7 @@ try {
   if (payloads.length !== people.length) {
     fail(`expected ${people.length} submissions, captured ${payloads.length}`);
   }
-  const signature = (payload) =>
+  const signature = (payload: SubmitPayload): string =>
     JSON.stringify({
       name: payload.answers?.name,
       diets: [...(payload.answers?.diets ?? [])].sort(),
@@ -191,12 +206,20 @@ try {
   log(
     "three distinct answer sets reached the agent",
     payloads
-      .map((p) => `${p.answers.name}: diets=[${p.answers.diets.join(",")}] love=[${Object.entries(p.answers.cuisines).filter(([, v]) => v === "love").map(([k]) => k).join(",")}]`)
+      .map(
+        (p) =>
+          `${p.answers?.name}: diets=[${(p.answers?.diets ?? []).join(",")}] love=[${Object.entries(
+            p.answers?.cuisines ?? {},
+          )
+            .filter(([, v]) => v === "love")
+            .map(([k]) => k)
+            .join(",")}]`,
+      )
       .join("\n"),
   );
 
   const shortlist = await waitFor(
-    () => readTranscript().find((line) => line.text.includes("shortlist")),
+    async () => (await readTranscript()).find((line) => line.text.includes("shortlist")),
     90_000,
     "ranked shortlist",
   );
@@ -210,7 +233,7 @@ try {
   console.log("\n✓ pass — form → resume → rank → post");
 } finally {
   try {
-    process.kill(-child.pid, "SIGKILL");
+    process.kill(-child.pid!, "SIGKILL");
   } catch {
     /* gone */
   }

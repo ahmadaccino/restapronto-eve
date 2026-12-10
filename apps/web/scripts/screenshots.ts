@@ -1,31 +1,31 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Demo screenshots: landing page, all four form screens, and the live board,
  * at phone (390) and desktop (1440) widths.
  *
  * Usage:
- *   BOARD_GROUP_ID=grp_xxx node scripts/screenshots.mjs [baseUrl]
+ *   BOARD_GROUP_ID=grp_xxx bun apps/web/scripts/screenshots.ts [baseUrl]
  *
- * The board shot needs a finished round (run demo-e2e.mjs first). Without
+ * The board shot needs a finished round (run demo-e2e.ts first). Without
  * BOARD_GROUP_ID the results page renders its "still cooking" state, which is
  * still worth capturing once.
  */
-import { chromium } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { chromium, type Browser, type Page } from "@playwright/test";
 import { join } from "node:path";
 
 const baseUrl = (process.argv[2] ?? process.env.WEB_BASE_URL ?? "http://localhost:3100").replace(/\/+$/, "");
-const outDir = new URL("../../../artifacts", import.meta.url).pathname;
-mkdirSync(outDir, { recursive: true });
+const outDir = join(import.meta.dir, "../../../artifacts");
+// `Bun.write` has no mkdir; Bun shell is the cross-platform directory tool here.
+await Bun.$`mkdir -p ${outDir}`.quiet();
 
 const group = process.env.BOARD_GROUP_ID ?? "grp_demo3pXk9";
 const token = process.env.BOARD_GROUP_TOKEN ?? `rp-taste-${group}`;
 const formUrl = `${baseUrl}/f/${group}?t=${token}`;
 const boardUrl = `${baseUrl}/r/${group}`;
 
-const browser = await chromium.launch();
+const browser: Browser = await chromium.launch();
 
-async function phone(url, fn) {
+async function phone(url: string, fn: (page: Page) => Promise<void>): Promise<void> {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
@@ -40,7 +40,7 @@ async function phone(url, fn) {
   await context.close();
 }
 
-async function desktop(name, url, prepare) {
+async function desktop(name: string, url: string, prepare?: (page: Page) => Promise<void>): Promise<void> {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
     deviceScaleFactor: 1,
@@ -54,7 +54,7 @@ async function desktop(name, url, prepare) {
   await context.close();
 }
 
-async function shot(page, name) {
+async function shot(page: Page, name: string): Promise<void> {
   const path = join(outDir, name);
   await page.screenshot({ path, fullPage: true });
   console.log(`✓ ${path}`);

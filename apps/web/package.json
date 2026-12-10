@@ -9,8 +9,8 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "echo \"no unit tests in apps/web\"",
-    "screenshots": "node scripts/screenshots.mjs",
-    "e2e:form": "node scripts/e2e-form.mjs"
+    "screenshots": "bun scripts/screenshots.ts",
+    "e2e:form": "bun scripts/e2e-form.ts"
   },
   "dependencies": {
     "@varlock/nextjs-integration": "^2.0.1",
@@ -29,6 +29,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/bun": "^1.4.5",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

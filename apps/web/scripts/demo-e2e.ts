@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Three real people, three browser sessions, one live dinner round.
  *
@@ -7,18 +7,31 @@
  * then waits for the agent to finish the live pipeline and reports the board.
  *
  * Usage:
- *   GROUP_ID=grp_xxx GROUP_TOKEN=rp-taste-grp_xxx node scripts/demo-e2e.mjs
+ *   GROUP_ID=grp_xxx GROUP_TOKEN=rp-taste-grp_xxx bun apps/web/scripts/demo-e2e.ts
  */
-import { chromium } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 
 const BASE = process.env.WEB_BASE_URL ?? "http://localhost:3100";
 const AGENT = process.env.AGENT_BASE_URL ?? "http://127.0.0.1:2000";
-const GROUP = process.env.GROUP_ID;
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required`);
+  return value;
+}
+
+const GROUP = required("GROUP_ID");
 const TOKEN = process.env.GROUP_TOKEN ?? `rp-taste-${GROUP}`;
 
-if (!GROUP) {
-  console.error("GROUP_ID is required");
-  process.exit(1);
+type Verdict = "love" | "fine" | "nope";
+
+interface Persona {
+  name: string;
+  diets: string[];
+  cuisines: Record<string, Verdict>;
+  budget: number;
+  vibes: string[];
+  travel: number;
+  geo: { latitude: number; longitude: number };
 }
 
 const CUISINES = [
@@ -32,7 +45,7 @@ const CUISINES = [
   "american",
 ];
 
-const PERSONAS = [
+const PERSONAS: Persona[] = [
   {
     name: "Aisha",
     // No hard diet: halal evidence is rare on scraped menus, and the product
@@ -65,7 +78,16 @@ const PERSONAS = [
   },
 ];
 
-async function fillForm(browser, persona) {
+interface Board {
+  discovery?: { candidates: number; placesFound: number; menus: number };
+  result: {
+    meta: { router: string };
+    rejected: unknown[];
+    tiers: { tier: string; entries: { name: string; price: number; groupScore: number }[] }[];
+  };
+}
+
+async function fillForm(browser: Browser, persona: Persona): Promise<void> {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
@@ -73,7 +95,7 @@ async function fillForm(browser, persona) {
     permissions: ["geolocation"],
     locale: "en-US",
   });
-  const page = await context.newPage();
+  const page: Page = await context.newPage();
   page.on("console", (message) => {
     if (message.type() === "error") console.log(`  [browser error] ${message.text()}`);
   });
@@ -108,22 +130,22 @@ async function fillForm(browser, persona) {
   await context.close();
 }
 
-async function waitForResult(timeoutMs = 6 * 60_000) {
+async function waitForResult(timeoutMs = 6 * 60_000): Promise<Board | null> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const response = await fetch(
       `${AGENT}/eve/v1/taste/result?groupId=${encodeURIComponent(GROUP)}`,
     ).catch(() => null);
     if (response?.ok) {
-      const body = await response.json();
+      const body = (await response.json()) as { ok?: boolean } & Board;
       if (body.ok) return body;
     }
-    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    await Bun.sleep(5_000);
   }
   return null;
 }
 
-const browser = await chromium.launch();
+const browser: Browser = await chromium.launch();
 try {
   for (const persona of PERSONAS) {
     await fillForm(browser, persona);

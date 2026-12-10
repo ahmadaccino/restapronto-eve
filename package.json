@@ -9,17 +9,20 @@
     "build:ranker": "pnpm --filter @rp/ranker build",
     "rank": "pnpm --filter @rp/ranker rank",
     "test": "pnpm build:ranker && pnpm -r test",
-    "typecheck": "pnpm build:ranker && pnpm -r typecheck",
+    "typecheck": "pnpm build:ranker && pnpm -r typecheck && pnpm typecheck:scripts",
+    "typecheck:scripts": "tsc -p tsconfig.scripts.json",
     "build": "pnpm build:ranker && pnpm --filter web build && pnpm --filter @rp/agent build",
     "env:check": "varlock load --path apps/web && varlock load --path apps/agent",
     "prove:eve": "pnpm --filter @rp/agent prove:eve",
     "prove:deadline": "pnpm --filter @rp/agent prove:deadline",
     "e2e:form": "pnpm --filter web e2e:form",
-    "screenshots": "node apps/web/scripts/screenshots.mjs",
-    "e2e:live": "node apps/web/scripts/demo-e2e.mjs",
-    "proxy": "node scripts/public-proxy.mjs"
+    "screenshots": "bun apps/web/scripts/screenshots.ts",
+    "e2e:live": "bun apps/web/scripts/demo-e2e.ts",
+    "proxy": "bun scripts/public-proxy.ts"
   },
   "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.9.3",
     "varlock": "^1.26.0"
   }
 }
