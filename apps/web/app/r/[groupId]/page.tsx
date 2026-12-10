@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, MapPin, Route, Sparkles, Utensils } from "lucide-react";
+import { ENV } from "varlock/env";
 
 export const instant = false;
 
@@ -66,7 +67,7 @@ interface Board {
 }
 
 async function fetchBoard(groupId: string): Promise<Board | null> {
-  const base = (process.env.AGENT_BASE_URL ?? "http://127.0.0.1:2000").replace(/\/+$/, "");
+  const base = (ENV.AGENT_BASE_URL ?? "http://127.0.0.1:2000").replace(/\/+$/, "");
   try {
     const response = await fetch(`${base}/eve/v1/taste/result?groupId=${encodeURIComponent(groupId)}`, {
       cache: "no-store",

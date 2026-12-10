@@ -2,6 +2,10 @@ packages:
   - "packages/*"
   - "apps/*"
 
+# Varlock replaces Next.js's internal .env loader (see apps/web/.env.schema).
+overrides:
+  "@next/env": "npm:@varlock/nextjs-integration"
+
 allowBuilds:
   esbuild: true
   sharp: false

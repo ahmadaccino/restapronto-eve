@@ -10,6 +10,7 @@ import {
   type RankResult,
   type RouterKind,
 } from "@rp/ranker";
+import { env } from "./env.js";
 import { CANDIDATES, toPeople } from "./roster.js";
 import type { TasteSubmission } from "./taste-form.js";
 
@@ -29,7 +30,7 @@ export interface DinnerPlan {
 }
 
 export function liveEnabled(): boolean {
-  return (process.env.RP_LIVE_DATA ?? "1") !== "0";
+  return env.RP_LIVE_DATA;
 }
 
 /**
@@ -62,9 +63,9 @@ export async function rankGroup(
 
   if (wantLive) {
     const discovered = await discoverLiveCandidates(people, {
-      menuLimit: Number(process.env.RP_MENU_LIMIT ?? 12),
-      maxCandidates: Number(process.env.RP_MAX_CANDIDATES ?? 40),
-      firecrawlApiKey: process.env.FIRECRAWL_API_KEY,
+      menuLimit: env.RP_MENU_LIMIT,
+      maxCandidates: env.RP_MAX_CANDIDATES,
+      firecrawlApiKey: env.FIRECRAWL_API_KEY,
     });
     live = discovered.discovery;
     if (discovered.candidates.length >= 3) {

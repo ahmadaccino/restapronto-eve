@@ -1,6 +1,7 @@
 import type { Adapter } from "chat";
 import { createConsoleAdapter } from "./console-adapter.js";
 import { guardInternalNotices } from "./outbound-guard.js";
+import { env } from "./env.js";
 
 /**
  * Which messaging adapters this process has.
@@ -23,7 +24,7 @@ import { guardInternalNotices } from "./outbound-guard.js";
 export const consoleAdapter = createConsoleAdapter({ userName: "restapronto" });
 
 export const SEND_BLUE_CONFIGURED = Boolean(
-  process.env.SENDBLUE_API_KEY && process.env.SENDBLUE_API_SECRET && process.env.SENDBLUE_FROM_NUMBER,
+  env.SENDBLUE_API_KEY && env.SENDBLUE_API_SECRET && env.SENDBLUE_FROM_NUMBER,
 );
 
 type AdapterRegistry = Record<string, Adapter>;
@@ -37,9 +38,7 @@ if (SEND_BLUE_CONFIGURED) {
   // never break booting the agent.
   const { createSendblueAdapter } = await import("chat-adapter-sendblue");
   const adapter = createSendblueAdapter({
-    ...(process.env.SENDBLUE_WEBHOOK_SECRET
-      ? { webhookSecret: process.env.SENDBLUE_WEBHOOK_SECRET }
-      : {}),
+    ...(env.SENDBLUE_WEBHOOK_SECRET ? { webhookSecret: env.SENDBLUE_WEBHOOK_SECRET } : {}),
   });
   registry.sendblue = guardInternalNotices(adapter as unknown as Adapter, "sendblue");
   console.log("[adapters] sendblue enabled — real texts will be sent from this process");
@@ -58,10 +57,10 @@ if (SEND_BLUE_CONFIGURED) {
  * intentionally absent. Keeping the seam here means swapping providers is a
  * credential change, not a rewrite — which is the point of the adapter layer.
  */
-const LINQ_CONFIGURED = Boolean(process.env.LINQ_API_KEY);
+const LINQ_CONFIGURED = Boolean(env.LINQ_API_KEY);
 
 if (LINQ_CONFIGURED) {
-  const specifier = process.env.LINQ_ADAPTER_PACKAGE;
+  const specifier = env.LINQ_ADAPTER_PACKAGE;
   try {
     if (!specifier) throw new Error("set LINQ_ADAPTER_PACKAGE to the adapter package name");
     const mod = (await import(/* @vite-ignore */ specifier)) as {
@@ -70,8 +69,8 @@ if (LINQ_CONFIGURED) {
     if (!mod.createLinqAdapter) throw new Error("package has no createLinqAdapter export");
     registry.linq = guardInternalNotices(
       mod.createLinqAdapter({
-        apiKey: process.env.LINQ_API_KEY,
-        ...(process.env.LINQ_PHONE_NUMBER ? { phoneNumber: process.env.LINQ_PHONE_NUMBER } : {}),
+        apiKey: env.LINQ_API_KEY,
+        ...(env.LINQ_PHONE_NUMBER ? { phoneNumber: env.LINQ_PHONE_NUMBER } : {}),
       }),
       "linq",
     );

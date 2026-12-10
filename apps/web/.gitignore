@@ -40,5 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# keep the template
+# keep the template and the varlock schema
 !.env.example
+!.env.schema

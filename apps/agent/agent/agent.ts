@@ -1,6 +1,7 @@
 import { defineAgent } from "eve";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { env } from "../lib/env.js";
 
 /**
  * The chat turn needs a real model: it decides when to start a round and writes
@@ -20,23 +21,23 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
  * There is no mock-model fallback: eve's mock only routes a message that
  * literally names the tool, which would make a live demo look broken.
  */
-const opencodeKey = process.env.OPENCODE_API_KEY;
-const geminiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+const opencodeKey = env.OPENCODE_API_KEY;
+const geminiKey = env.GEMINI_API_KEY ?? env.GOOGLE_GENERATIVE_AI_API_KEY;
 
 function selectModel() {
   if (opencodeKey) {
     const provider = createOpenAICompatible({
       name: "opencode-go",
-      baseURL: process.env.OPENCODE_BASE_URL ?? "https://opencode.ai/zen/go/v1",
+      baseURL: env.OPENCODE_BASE_URL,
       apiKey: opencodeKey,
-      headers: { "x-opencode-session": process.env.OPENCODE_SESSION ?? "restapronto-eve" },
+      headers: { "x-opencode-session": env.OPENCODE_SESSION },
       includeUsage: true,
     });
-    return provider(process.env.OPENCODE_MODEL ?? "deepseek-v4.1-flash");
+    return provider(env.OPENCODE_MODEL);
   }
   if (geminiKey) {
     const provider = createGoogleGenerativeAI({ apiKey: geminiKey });
-    return provider(process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite");
+    return provider(env.GEMINI_MODEL);
   }
   return "openai/gpt-6-luna-fast";
 }
@@ -49,5 +50,5 @@ export default defineAgent({
   model: selectModel(),
   // AI Gateway has no metadata for a custom OpenAI-compatible endpoint, and eve
   // needs a context size to decide when to compact.
-  modelContextWindowTokens: Number(process.env.MODEL_CONTEXT_WINDOW ?? 128_000),
+  modelContextWindowTokens: env.MODEL_CONTEXT_WINDOW,
 });

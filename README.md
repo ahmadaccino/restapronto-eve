@@ -184,6 +184,7 @@ corepack pnpm typecheck && corepack pnpm test
 # credentials (never committed)
 cp apps/agent/.env.example apps/agent/.env.local      # fill in
 cp apps/web/.env.example apps/web/.env.local
+corepack pnpm env:check                               # validates both against .env.schema
 
 corepack pnpm --filter web build
 corepack pnpm --filter @rp/agent build
@@ -202,6 +203,19 @@ npx @sendblue/cli webhooks add https://<tunnel>/eve/v1/sendblue --type receive
 
 ### Environment variables
 
+Each app declares its env in a committed `.env.schema` — types, defaults,
+required/optional, and which values are sensitive — and code reads it through
+Varlock's typed `ENV` instead of raw `process.env`:
+
+- `apps/web/.env.schema` — loaded by the Varlock Next.js integration; the
+  `@next/env` override lives in `pnpm-workspace.yaml`.
+- `apps/agent/.env.schema` — loaded with `varlock run` (`pnpm dev`, `pnpm start`,
+  `scripts/run-local.sh`). A Vercel function has no varlock CLI, so
+  `lib/env.ts` falls back to `process.env` there with the same defaults.
+
+`pnpm env:check` loads and validates both. Values live only in `.env.local`
+(gitignored) or the platform's environment.
+
 | Variable | Where | Purpose |
 | --- | --- | --- |
 | `OPENCODE_API_KEY` / `OPENCODE_MODEL` / `OPENCODE_SESSION` | agent | Chat model (preferred) |
@@ -219,7 +233,7 @@ npx @sendblue/cli webhooks add https://<tunnel>/eve/v1/sendblue --type receive
 | `AGENT_INTERNAL_URL` | web | `/eve/*` rewrite target |
 
 Secrets belong in `apps/*/.env.local` (gitignored). Nothing in this repo contains
-a key.
+a key. `.env.example` is only a list of names; `.env.schema` is authoritative.
 
 ### Demo script
 
@@ -258,7 +272,9 @@ vercel deploy --prod --project restapronto-agent --scope <team>
 
 - **`apps/web`** — plain Next.js. `vercel.json` sets the framework. Env:
   `AGENT_BASE_URL`, `AGENT_INTERNAL_URL` (the agent's deployment URL),
-  `NEXT_PUBLIC_BOT_NUMBER`.
+  `NEXT_PUBLIC_BOT_NUMBER`. Varlock freezes the resolved env into the build on
+  Vercel, so the project also needs `_VARLOCK_ENV_KEY` (generate one with
+  `varlock generate-key`) set for **both** the build and the runtime.
 - **`apps/agent`** — `eve build` runs in the hosted build and writes Vercel Build
   Output. Vercel hosts the workflow world, so a session survives a redeploy. Env:
   the model key, `FIRECRAWL_API_KEY`, `ORS_API_KEY`, Sendblue credentials,

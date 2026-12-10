@@ -11,5 +11,5 @@
       "@rp/ranker/fixtures": ["../../packages/ranker/src/fixtures/dc.ts"]
     }
   },
-  "include": ["agent/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+  "include": ["env.d.ts", "agent/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
 }

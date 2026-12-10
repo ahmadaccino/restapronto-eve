@@ -11,11 +11,15 @@
     "test": "pnpm build:ranker && pnpm -r test",
     "typecheck": "pnpm build:ranker && pnpm -r typecheck",
     "build": "pnpm build:ranker && pnpm --filter web build && pnpm --filter @rp/agent build",
+    "env:check": "varlock load --path apps/web && varlock load --path apps/agent",
     "prove:eve": "pnpm --filter @rp/agent prove:eve",
     "prove:deadline": "pnpm --filter @rp/agent prove:deadline",
     "e2e:form": "pnpm --filter web e2e:form",
     "screenshots": "node apps/web/scripts/screenshots.mjs",
     "e2e:live": "node apps/web/scripts/demo-e2e.mjs",
     "proxy": "node scripts/public-proxy.mjs"
+  },
+  "devDependencies": {
+    "varlock": "^1.26.0"
   }
 }

@@ -10,6 +10,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { Message, markdownToPlainText, stringifyMarkdown } from "chat";
+import { env } from "./env.js";
 
 export interface ConsoleMessage {
   id: string;
@@ -44,7 +45,7 @@ export function createConsoleAdapter(options: { userName?: string } = {}) {
   const nextId = () => `msg_${runId}_${(sequence += 1).toString().padStart(4, "0")}`;
   const now = () => new Date().toISOString();
   const record = (message: ConsoleMessage) => {
-    const dir = process.env.RP_STATE_DIR;
+    const dir = env.RP_STATE_DIR;
     if (!dir) return;
     const path = join(dir, "transcript.jsonl");
     mkdirSync(dirname(path), { recursive: true });
