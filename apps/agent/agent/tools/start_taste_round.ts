@@ -2,6 +2,7 @@ import { defineWorkflowTool } from "eve/tools";
 import { createHook, sleep } from "eve/workflow";
 import { z } from "zod";
 import type { TasteSubmission } from "../../lib/taste-form.js";
+import type { CloseCause } from "../../lib/chat-copy.js";
 import { formUrlFor, groupIdFromSessionId, resultsUrlFor, tasteHookToken } from "../../lib/rounds.js";
 import { env } from "../../lib/env.js";
 
@@ -17,6 +18,11 @@ import { env } from "../../lib/env.js";
  *   - `resumeHook(token, payload)` delivers one submission;
  *   - `Promise.race([collect(), sleep(deadline)])` bounds the wait;
  *   - every side effect (file writes, posting, HTTP) lives in a `"use step"`.
+ *
+ * `endsTurn` is the reason the bot never speaks first. The call settles minutes
+ * later, with the shortlist already in the chat, and the turn ends there: eve
+ * does not run the model again, so no trailing "round closed" paragraph follows
+ * the results. Text the model wrote before the call is not posted either.
  *
  * eve bundles the `"use workflow"` body separately from steps and rejects any
  * Node.js builtin reachable from the body, so the body may only import pure
@@ -70,8 +76,6 @@ export default defineWorkflowTool({
       threadId,
       adapterName: context.adapterName,
       url,
-      resultsUrl,
-      expected,
       deadlineMinutes: input.deadlineMinutes,
     });
 
@@ -82,21 +86,34 @@ export default defineWorkflowTool({
     hook.dispose();
 
     const submissions = await readSubmissions(groupId);
-    const closedBy = outcome.kind === "complete" ? "complete" : "deadline";
+    const closedBy: CloseCause = outcome.kind === "complete" ? "complete" : "deadline";
 
     if (submissions.length === 0) {
-      await postEmpty({ threadId, adapterName: context.adapterName, deadlineMinutes: input.deadlineMinutes });
+      // Nobody tapped. Close silently: no one asked for a status report, and a
+      // bot that narrates an empty round is the thing people mute. The round is
+      // still closed, so the form stops taking answers.
+      await postClose({
+        threadId,
+        adapterName: context.adapterName,
+        submissions: 0,
+        outcome: closedBy,
+        summary: "",
+        resultsUrl,
+        router: null,
+        fixtureFallback: true,
+        live: null,
+      });
       return { ok: true, closed: "empty", submissions: 0 };
     }
 
     const ranked = await rankAndFormat(groupId, submissions);
-    await postResults({
+    await postClose({
       threadId,
       adapterName: context.adapterName,
+      submissions: submissions.length,
+      outcome: closedBy,
       summary: ranked.summary,
       router: ranked.router,
-      people: submissions.length,
-      closedBy,
       resultsUrl,
       live: ranked.live,
       fixtureFallback: ranked.fixtureFallback,
@@ -110,6 +127,12 @@ export default defineWorkflowTool({
       summary: ranked.summary,
     };
   },
+  // The tool's own message is the whole answer. A round that ran to its end
+  // must not be followed by the model's summary of it, and a round that closed
+  // with nobody in it must not be followed by an apology. A failed call (say, a
+  // round already waiting for this group) is not "ok", so the model may explain
+  // that and only that.
+  endsTurn: (output) => output.ok === true,
 });
 
 /**
@@ -167,23 +190,16 @@ async function postLink(input: {
   threadId: string;
   adapterName: string;
   url: string;
-  resultsUrl: string;
-  expected: number;
   deadlineMinutes: number;
 }): Promise<void> {
   "use step";
   const { postToThread } = await import("../../lib/transport.js");
-  // Reads correctly as plain text: Sendblue/iMessage may show "Tap to load
-  // preview" for a number that is not in the reader's contacts, so the message
-  // must make sense with no preview at all.
-  // Under 300 characters on purpose: Sendblue's sandbox rejects longer messages
-  // to a contact who has not replied yet, and the same text must read fine with
-  // no link preview at all.
-  const text = [
-    "Dinner round — one tap each:",
-    input.url,
-    `${input.expected} ${input.expected === 1 ? "person" : "people"}, ${input.deadlineMinutes} min. Board: ${input.resultsUrl}`,
-  ].join("\n");
+  const { openerText } = await import("../../lib/chat-copy.js");
+  // One link, and enough context to know what tapping it does. Reads correctly
+  // as plain text: iMessage may show "Tap to load preview" for a number that is
+  // not in the reader's contacts. Under 300 characters on purpose, because
+  // Sendblue's sandbox rejects longer messages to a contact who has not replied.
+  const text = openerText({ url: input.url, deadlineMinutes: input.deadlineMinutes });
   await postToThread({ threadId: input.threadId, adapterName: input.adapterName }, text);
 }
 
@@ -206,9 +222,14 @@ async function readSubmissions(groupId: string): Promise<TasteSubmission[]> {
 async function rankAndFormat(groupId: string, submissions: TasteSubmission[]) {
   "use step";
   const { TasteSubmissionSchema } = await import("../../lib/taste-form.js");
-  const { rankGroup } = await import("../../lib/rank-step.js");
+  const { rankGroup, liveEnabled } = await import("../../lib/rank-step.js");
   const { saveResult } = await import("../../lib/rounds-store.js");
-  const plan = await rankGroup(submissions.map((submission) => TasteSubmissionSchema.parse(submission)));
+  // With live data switched off the whole round stays offline: fixture
+  // restaurants and straight-line travel, so a local demo needs no network at
+  // all. With it on (the default) the live pipeline decides, as before.
+  const plan = await rankGroup(submissions.map((submission) => TasteSubmissionSchema.parse(submission)), {
+    offline: !liveEnabled(),
+  });
   await saveResult({
     groupId,
     createdAt: new Date().toISOString(),
@@ -231,56 +252,41 @@ async function rankAndFormat(groupId: string, submissions: TasteSubmission[]) {
   return plan;
 }
 
-async function postResults(input: {
+async function postClose(input: {
   threadId: string;
   adapterName: string;
+  submissions: number;
+  outcome: CloseCause;
   summary: string;
-  router: string;
-  people: number;
-  closedBy: string;
+  router: string | null;
   resultsUrl: string;
   live: { source: string; placesFound: number; candidates: number; menus: number } | null;
   fixtureFallback: boolean;
 }): Promise<void> {
   "use step";
   const { postToThread } = await import("../../lib/transport.js");
-  const { splitForChat } = await import("@rp/ranker");
-  const header =
-    input.closedBy === "complete"
-      ? `All ${input.people} in. Here's the shortlist:`
-      : `Time's up with ${input.people} in. Here's the shortlist:`;
-  const travel =
-    input.router === "haversine"
-      ? "Travel times are straight-line estimates (the road router was unavailable)."
-      : `Travel times: openrouteservice driving (${input.router}).`;
-  const data = input.fixtureFallback
-    ? "Restaurant data: demo fixture (live discovery failed this round)."
-    : input.live
-      ? `Real places: ${input.live.candidates} near the midpoint from OpenStreetMap, ${input.live.menus} with a scraped menu.`
-      : undefined;
-  const footer = [data, travel].filter(Boolean).join(" ");
-  const board = `Full board with every reason: ${input.resultsUrl}`;
+  const { closeRound, dataFooter, travelFooter } = await import("../../lib/chat-copy.js");
+  const footer =
+    input.submissions === 0
+      ? ""
+      : [
+          dataFooter({ fixtureFallback: input.fixtureFallback, live: input.live }),
+          travelFooter(input.router ?? "haversine"),
+        ]
+          .filter(Boolean)
+          .join(" ");
 
   // Chunked: iMessage shows one huge bubble badly, and the per-person "why"
   // lines are the part people actually read.
   // Sendblue's sandbox caps a first message at 300 characters, and iMessage shows
   // long bubbles badly anyway; 260 keeps both cases happy.
-  const chunk = input.adapterName === "sendblue" ? 260 : 700;
-  const messages = splitForChat([header, input.summary, footer, board].join("\n"), chunk);
-  for (const message of messages) {
-    await postToThread({ threadId: input.threadId, adapterName: input.adapterName }, message);
-  }
-}
-
-async function postEmpty(input: {
-  threadId: string;
-  adapterName: string;
-  deadlineMinutes: number;
-}): Promise<void> {
-  "use step";
-  const { postToThread } = await import("../../lib/transport.js");
-  await postToThread(
-    { threadId: input.threadId, adapterName: input.adapterName },
-    `Nobody tapped the form in ${input.deadlineMinutes} min, so I'm not guessing. Ping me to start another round.`,
-  );
+  await closeRound({
+    submissions: input.submissions,
+    outcome: input.outcome,
+    summary: input.summary,
+    footer,
+    resultsUrl: input.resultsUrl,
+    chunk: input.adapterName === "sendblue" ? 260 : 700,
+    post: (text) => postToThread({ threadId: input.threadId, adapterName: input.adapterName }, text),
+  });
 }

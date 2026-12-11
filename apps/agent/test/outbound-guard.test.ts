@@ -32,9 +32,9 @@ describe("internal notice guard", () => {
   });
 
   it("leaves real replies alone", () => {
-    expect(isInternalNotice("Dinner round — one tap each: https://example.com/f/grp_1")).toBe(false);
-    expect(isInternalNotice("All 3 in. Here's the shortlist: Zaytinya (S)")).toBe(false);
-    expect(isInternalNotice("Sorry, that didn't work — try the form again?")).toBe(false);
+    expect(isInternalNotice("hey im pronto, tap this to put in what youre craving: https://example.com/f/grp_1")).toBe(false);
+    expect(isInternalNotice("all 3 in. heres the shortlist: Zaytinya (S)")).toBe(false);
+    expect(isInternalNotice("that link is closed. ask me for a new round")).toBe(false);
   });
 
   it("drops a notice before it reaches the provider and logs it", async () => {
@@ -56,9 +56,9 @@ describe("internal notice guard", () => {
     const { adapter, posts } = fakeAdapter();
     const guarded = guardInternalNotices(adapter, "sendblue");
 
-    await guarded.postMessage("sendblue:thread-1", { markdown: "All 3 in. Here's the shortlist:" });
+    await guarded.postMessage("sendblue:thread-1", { markdown: "all 3 in. heres the shortlist:" });
 
-    expect(posts).toEqual(["All 3 in. Here's the shortlist:"]);
+    expect(posts).toEqual(["all 3 in. heres the shortlist:"]);
   });
 
   it("keeps every other adapter method working", async () => {

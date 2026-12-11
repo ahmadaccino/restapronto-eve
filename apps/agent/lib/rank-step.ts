@@ -30,6 +30,9 @@ export interface DinnerPlan {
 }
 
 export function liveEnabled(): boolean {
+  // A runtime switch, so a local proof started with RP_LIVE_DATA=0 never reaches
+  // the network even though the built server carries the deployment's value.
+  if (process.env.RP_LIVE_DATA === "0") return false;
   return env.RP_LIVE_DATA;
 }
 
@@ -78,7 +81,7 @@ export async function rankGroup(
   const summary = [
     renderChatReport(result, 3),
     unknown.length > 0
-      ? `(${unknown.join(", ")}: no saved location, assumed downtown DC)`
+      ? `(${unknown.join(", ")}: no saved location, assumed downtown dc)`
       : "",
   ]
     .filter(Boolean)

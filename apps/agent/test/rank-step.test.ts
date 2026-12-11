@@ -32,7 +32,7 @@ describe("rankGroup (workflow step)", () => {
     expect(plan.router).toBe("haversine");
     expect(plan.unknownPeople).toEqual([]);
     expect(plan.result.meta.people).toBe(3);
-    expect(plan.summary).toContain("Midpoint set at");
+    expect(plan.summary).toContain("midpoint set at");
     expect(plan.result.tiers.flatMap((t) => t.entries).length).toBeGreaterThan(0);
   });
 

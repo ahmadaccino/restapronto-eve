@@ -263,7 +263,7 @@ export async function rank(
               { mean: item.entry.meanScore, min: item.entry.minScore },
               "B",
             ),
-            stretchReason: `${reason} — over budget, so it is a stretch, not a pick`,
+            stretchReason: `${reason}, over budget, so its a stretch, not a pick`,
           }));
 
   return {

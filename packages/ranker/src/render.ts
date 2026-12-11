@@ -86,7 +86,7 @@ export function formatMinutes(value: number): string {
 export function renderChatSummary(result: RankResult, limitPerTier = 2): string {
   const parts: string[] = [];
   parts.push(
-    `Midpoint set at ${result.midpoint.lat.toFixed(4)}, ${result.midpoint.lng.toFixed(4)} — worst trip ${formatMinutes(result.midpoint.maxMinutes)}.`,
+    `midpoint set at ${result.midpoint.lat.toFixed(4)}, ${result.midpoint.lng.toFixed(4)}, worst trip ${formatMinutes(result.midpoint.maxMinutes)}.`,
   );
   for (const bucket of result.tiers) {
     const entries = bucket.entries.slice(0, limitPerTier);
@@ -124,20 +124,22 @@ export function splitForChat(text: string, maxChars = CHAT_CHUNK_CHARS): string[
 /**
  * The message a group actually reads: tiers, then one line per person for the
  * top pick, because "why" is the part that ends the argument.
+ *
+ * Chat text, so it follows the bot's voice: lowercase, no em or en dashes.
  */
 export function renderChatReport(result: RankResult, limitPerTier = 3): string {
   const parts = [renderChatSummary(result, limitPerTier)];
   const top = result.tiers.flatMap((tier) => tier.entries)[0];
   if (top) {
     parts.push("");
-    parts.push(`Why ${top.name}:`);
+    parts.push(`why ${top.name}:`);
     for (const person of top.people) {
-      parts.push(`· ${person.name} — ${person.reason}`);
+      parts.push(`· ${person.name}: ${person.reason}`);
     }
   } else if (result.stretch[0]) {
     parts.push("");
     parts.push(
-      `Nothing fits every rule. Closest stretch: ${result.stretch[0].name} — ${result.stretch[0].stretchReason}`,
+      `nothing fits every rule. closest stretch: ${result.stretch[0].name}: ${result.stretch[0].stretchReason}`,
     );
   }
   return parts.join("\n");

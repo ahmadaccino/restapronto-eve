@@ -103,6 +103,9 @@ const child = Bun.spawn([process.execPath, "./node_modules/eve/bin/eve.js", "sta
     WORKFLOW_LOCAL_DATA_DIR: `${stateDir}/workflow-data`,
     EVE_MOCK_AUTHORED_MODELS: "1",
     RP_POC_ALLOW_ANONYMOUS: "1",
+    // Same reason as prove-quiet: fixture restaurants and straight-line travel,
+    // so the proof measures the deadline, not the network.
+    RP_LIVE_DATA: "0",
   },
   stdin: "ignore",
   stdout: "pipe",
@@ -180,7 +183,7 @@ try {
 
   const started = Date.now();
   const closed = await waitFor(
-    async () => (await transcript()).find((line) => line.text.includes("Time's up")),
+    async () => (await transcript()).find((line) => line.text.includes("times up with")),
     120_000,
     "deadline close",
   );
