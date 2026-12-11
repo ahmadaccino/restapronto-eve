@@ -12,6 +12,23 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/eve/:path*", destination: `${agentOrigin}/eve/:path*` }];
   },
+  /**
+   * `/pronto.vcf` is the tap-to-save contact card. Sendblue's sandbox number
+   * cannot set an iMessage display name, so the card is how the bot introduces
+   * itself as Pronto. iOS only offers "Save contact" for a real vCard type, and
+   * Next's static handler does not know the extension, so set it here.
+   */
+  async headers() {
+    return [
+      {
+        source: "/pronto.vcf",
+        headers: [
+          { key: "Content-Type", value: "text/vcard; charset=utf-8" },
+          { key: "Content-Disposition", value: 'inline; filename="pronto.vcf"' },
+        ],
+      },
+    ];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   devIndicators: false,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useReducer, useState } from "react";
+import { useCallback, useReducer, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
@@ -14,7 +14,6 @@ import {
 
 import { Page, BrandMark, Chip } from "@/components/app-shell";
 import { CuisineDeck } from "@/components/cuisine-deck";
-import { Progress } from "@/components/ui/progress";
 import { cn } from "cn";
 import {
   AREAS,
@@ -154,18 +153,6 @@ export function TasteForm({
   const [step, setStep] = useState(0);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
-  const progress = useMemo(() => {
-    const cuisineAnswers = Object.keys(state.cuisines).length;
-    const fractions = [
-      (state.name.trim() ? 1 : 0) * 0.4 + (state.diets.length > 0 ? 0.6 : 0),
-      Math.min(1, cuisineAnswers / CUISINES.length),
-      state.vibes.length > 0 ? 1 : 0.5,
-      (state.origin ? 1 : 0) * 0.7 + 0.3,
-    ];
-    const completed = fractions.slice(0, step).reduce((sum, value) => sum + value, 0);
-    return Math.min(100, Math.round(((completed + fractions[step]) / STEPS.length) * 100));
-  }, [state, step]);
-
   const next = useCallback(() => setStep((current) => Math.min(current + 1, STEPS.length - 1)), []);
   const back = useCallback(() => setStep((current) => Math.max(current - 1, 0)), []);
 
@@ -295,33 +282,46 @@ export function TasteForm({
         <div className="mx-auto flex w-u-560 flex-1 flex-col pt-u-32 pb-u-16 mobile:w-u-358 mobile:pt-u-24">
           <header className="flex items-center justify-between">
             <BrandMark className="text-black" />
-            <Chip>
-              <span className="font-semibold text-primary">
-                {String(step + 1).padStart(2, "0")}
-              </span>
+            <Chip data-testid="step-count">
+              <span className="text-black/40">step</span>
+              <span className="font-semibold text-primary">{step + 1}</span>
               <span className="text-black/25">/</span>
-              <span>0{STEPS.length}</span>
+              <span>{STEPS.length}</span>
             </Chip>
           </header>
 
-          <div className="mt-u-40 mobile:mt-u-28">
-            <div className="flex items-baseline justify-between">
-              <Eyebrow>{STEPS[step]}</Eyebrow>
+          {/*
+           * One progress indicator, not two: four segments, one per step,
+           * aligned with the "step n/4" chip above them. The old continuous
+           * percentage bar sat on top of a segmented bar and read as two
+           * progress bars for the same thing.
+           */}
+          <div
+            role="progressbar"
+            aria-label={`step ${step + 1} of ${STEPS.length}`}
+            aria-valuemin={1}
+            aria-valuemax={STEPS.length}
+            aria-valuenow={step + 1}
+            data-testid="step-progress"
+            className="mt-u-28 flex items-center gap-u-6 mobile:mt-u-20"
+          >
+            {STEPS.map((name, index) => (
               <span
-                data-testid="progress-label"
-                className="fs-13 font-semibold tabular-nums text-black/40"
-              >
-                {progress}%
-              </span>
-            </div>
-            <Progress
-              value={progress}
-              data-testid="progress"
-              className="mt-u-10 h-[6px] rounded-full bg-black/8"
-            />
+                key={name}
+                aria-hidden
+                className={cn(
+                  "h-[5px] flex-1 rounded-full transition-colors duration-200 ease-out",
+                  index < step
+                    ? "bg-black"
+                    : index === step
+                      ? "bg-primary"
+                      : "bg-black/12",
+                )}
+              />
+            ))}
           </div>
 
-          <div className="mt-u-40 flex-1 mobile:mt-u-28">
+          <div className="mt-u-36 flex-1 mobile:mt-u-24">
             <AnimatePresence mode="wait" initial={false}>
               {step === 0 && (
                 <motion.section key="you" {...stepMotion} className="flex flex-col gap-u-36">

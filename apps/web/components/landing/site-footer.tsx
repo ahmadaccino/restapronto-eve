@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon } from "lucide-react"
+import { ArrowUpRightIcon, DownloadIcon } from "lucide-react"
 
 import { footer, site } from "@/config/site"
 import { useCopyNumber } from "@/hooks/use-copy-number"
@@ -60,6 +60,20 @@ function SiteFooter() {
           <div className="h-[18px] w-[109px]">
             <Wordmark className="fill-white" />
           </div>
+          {/*
+            The quiet way to save the card. It downloads a vCard, so iOS offers
+            "Save contact" and the thread shows Pronto instead of a number.
+            Deliberately a text link in the footer row: the number above stays
+            the one call to action.
+          */}
+          <a
+            href={site.contactCard}
+            download="pronto.vcf"
+            className="inline-flex items-center gap-[4px] text-white underline-offset-4 [@media(hover:hover)_and_(pointer:fine)]:hover:underline"
+          >
+            {footer.contactLabel}
+            <DownloadIcon strokeWidth={2.2} className="size-[15px]" />
+          </a>
           <a
             href={site.boardUrl}
             target="_blank"

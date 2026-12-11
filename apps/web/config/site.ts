@@ -19,6 +19,12 @@ export const site = {
   /** The number people add to their group chat. */
   number: BOT_NUMBER,
   cta: "Add to your group chat",
+  /**
+   * The tap-to-save contact card in `public/pronto.vcf`. The sandbox number
+   * cannot set an iMessage display name, so the card is how the bot arrives
+   * as Pronto instead of a bare phone number.
+   */
+  contactCard: "/pronto.vcf",
   /** The board on this same site, so the footer link stays in the product. */
   boardUrl: "/r/grp_FF9EDQ2BA8PC",
   formLink: "restapronto.com/f/grp_7k2m",
@@ -204,5 +210,6 @@ export const footer = {
   /** The page's closing line. The last word carries the accent. */
   line: ["Add it once. Dinner’s", "decided."],
   boardLabel: "See a real board",
+  contactLabel: "Save Pronto's contact card",
   note: `© 2026 ${site.name}`,
 } as const
