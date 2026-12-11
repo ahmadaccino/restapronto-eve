@@ -222,9 +222,9 @@ required/optional, and which values are sensitive — and code reads it through
 Varlock's typed `ENV` instead of raw `process.env`:
 
 - `apps/web/.env.schema` — loaded by the Varlock Next.js integration; the
-  `@next/env` override lives in the root `package.json` `overrides` (Bun resolves
-  it the same way pnpm did: Next's `@next/env` becomes
-  `@varlock/nextjs-integration`).
+  `@next/env` override lives in the root `package.json` `overrides`: Next's
+  `@next/env` resolves to `@varlock/nextjs-integration`, exactly as the old
+  npm-alias override did.
 - `apps/agent/.env.schema` — loaded with `varlock run` (`bun run dev`,
   `bun run start`, `scripts/run-local.ts`). A Vercel function has no varlock CLI,
   so `lib/env.ts` falls back to `process.env` there with the same defaults.
