@@ -83,7 +83,7 @@ Built for the **eve Builder Challenge** (deadline Dec 11, 2026). Stack: eve 1.10
 | `apps/agent` | eve agent: chat channel, durable workflow tool, taste API |
 | `apps/web` | Next.js landing, tap-only form, results board |
 | `artifacts/` | Playwright screenshots at 390 and 1440 |
-| `scripts/public-proxy.mjs` | One public host for the local demo (`/eve/*` → agent, rest → web) |
+| `scripts/public-proxy.ts` | One public host for the local demo (`/eve/*` → agent, rest → web), on `Bun.serve` |
 
 ---
 
@@ -102,7 +102,7 @@ would kill a normal request handler:
 - **Every side effect is a `"use step"`** (file writes, HTTP posts, discovery).
   eve bundles the workflow body separately and rejects Node builtins there, so
   the body imports only pure helpers.
-- **A restart does not lose the round.** `node scripts/prove-eve.mjs` SIGKILLs the
+- **A restart does not lose the round.** `bun apps/agent/scripts/prove-eve.ts` SIGKILLs the
   process mid-wait, starts a new one against the same state directory, and asserts
   the third submission still produces the post.
 
@@ -184,15 +184,22 @@ corepack pnpm typecheck && corepack pnpm test
 # credentials (never committed)
 cp apps/agent/.env.example apps/agent/.env.local      # fill in
 cp apps/web/.env.example apps/web/.env.local
+corepack pnpm env:check                               # validates both against .env.schema
 
 corepack pnpm --filter web build
 corepack pnpm --filter @rp/agent build
 
-./apps/agent/scripts/run-local.sh     # eve on :2000
-./apps/web/scripts/run-local.sh       # Next on :3100
-node scripts/public-proxy.mjs         # :8080, one origin for both
+bun apps/agent/scripts/run-local.ts   # eve on :2000
+bun apps/web/scripts/run-local.ts     # Next on :3100
+bun scripts/public-proxy.ts           # :8080, one origin for both
 cloudflared tunnel --url http://127.0.0.1:8080
 ```
+
+Every script in `scripts/` is TypeScript and runs on Bun (`bun <file>`), using
+Bun's own APIs (`Bun.file`/`Bun.write`, `Bun.serve`, `Bun.spawn`, `Bun.$`,
+`Bun.sleep`). The apps themselves still run on Node — Next, eve and Vercel — so
+app code keeps `node:fs` where a Bun-only API would not exist there. Tests stay
+on Vitest.
 
 Then register the webhook (the URL is the tunnel plus `/eve/v1/sendblue`):
 
@@ -201,6 +208,19 @@ npx @sendblue/cli webhooks add https://<tunnel>/eve/v1/sendblue --type receive
 ```
 
 ### Environment variables
+
+Each app declares its env in a committed `.env.schema` — types, defaults,
+required/optional, and which values are sensitive — and code reads it through
+Varlock's typed `ENV` instead of raw `process.env`:
+
+- `apps/web/.env.schema` — loaded by the Varlock Next.js integration; the
+  `@next/env` override lives in `pnpm-workspace.yaml`.
+- `apps/agent/.env.schema` — loaded with `varlock run` (`pnpm dev`, `pnpm start`,
+  `scripts/run-local.ts`). A Vercel function has no varlock CLI, so
+  `lib/env.ts` falls back to `process.env` there with the same defaults.
+
+`pnpm env:check` loads and validates both. Values live only in `.env.local`
+(gitignored) or the platform's environment.
 
 | Variable | Where | Purpose |
 | --- | --- | --- |
@@ -219,17 +239,17 @@ npx @sendblue/cli webhooks add https://<tunnel>/eve/v1/sendblue --type receive
 | `AGENT_INTERNAL_URL` | web | `/eve/*` rewrite target |
 
 Secrets belong in `apps/*/.env.local` (gitignored). Nothing in this repo contains
-a key.
+a key. `.env.example` is only a list of names; `.env.schema` is authoritative.
 
 ### Demo script
 
 ```bash
 # 1. three real people fill the live form (Playwright, three geolocations)
 GROUP_ID=grp_xxx GROUP_TOKEN=rp-taste-grp_xxx \
-  node apps/web/scripts/demo-e2e.mjs
+  bun apps/web/scripts/demo-e2e.ts
 
 # 2. screenshots at both widths
-BOARD_GROUP_ID=grp_xxx node apps/web/scripts/screenshots.mjs
+BOARD_GROUP_ID=grp_xxx bun apps/web/scripts/screenshots.ts
 
 # 3. the ranker alone, against the fixture
 corepack pnpm rank
@@ -258,7 +278,9 @@ vercel deploy --prod --project restapronto-agent --scope <team>
 
 - **`apps/web`** — plain Next.js. `vercel.json` sets the framework. Env:
   `AGENT_BASE_URL`, `AGENT_INTERNAL_URL` (the agent's deployment URL),
-  `NEXT_PUBLIC_BOT_NUMBER`.
+  `NEXT_PUBLIC_BOT_NUMBER`. Varlock freezes the resolved env into the build on
+  Vercel, so the project also needs `_VARLOCK_ENV_KEY` (generate one with
+  `varlock generate-key`) set for **both** the build and the runtime.
 - **`apps/agent`** — `eve build` runs in the hosted build and writes Vercel Build
   Output. Vercel hosts the workflow world, so a session survives a redeploy. Env:
   the model key, `FIRECRAWL_API_KEY`, `ORS_API_KEY`, Sendblue credentials,

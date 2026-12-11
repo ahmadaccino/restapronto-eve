@@ -3,6 +3,7 @@ import { createHook, sleep } from "eve/workflow";
 import { z } from "zod";
 import type { TasteSubmission } from "../../lib/taste-form.js";
 import { formUrlFor, groupIdFromSessionId, resultsUrlFor, tasteHookToken } from "../../lib/rounds.js";
+import { env } from "../../lib/env.js";
 
 /**
  * `start_taste_round`
@@ -113,14 +114,15 @@ export default defineWorkflowTool({
 
 /**
  * Reads the deployment's form URL in a step: the workflow body must stay
- * deterministic, so `process.env` belongs here rather than in the body.
+ * deterministic, so the env read belongs here rather than in the body.
  */
 async function resolveFormBaseUrl(value: string | undefined): Promise<string> {
   "use step";
-  const candidate = value ?? process.env.TASTE_FORM_BASE_URL ?? "http://localhost:3000";
+  const configured = env.TASTE_FORM_BASE_URL;
+  const candidate = value ?? configured ?? "http://localhost:3000";
   return /^https?:\/\//i.test(candidate)
     ? candidate.replace(/\/+$/, "")
-    : (process.env.TASTE_FORM_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+    : (configured ?? "http://localhost:3000").replace(/\/+$/, "");
 }
 
 /** Group size and adapter come from the inbound message, not from the model. */

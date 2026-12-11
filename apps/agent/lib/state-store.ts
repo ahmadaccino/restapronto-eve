@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { env } from "./env.js";
 
 /**
  * Tiny JSON-document store for the round registry.
@@ -28,7 +29,7 @@ export interface StateStore {
 }
 
 function stateDir(): string {
-  return process.env.RP_STATE_DIR ?? join(process.cwd(), ".eve", "poc-state");
+  return env.RP_STATE_DIR ?? join(process.cwd(), ".eve", "poc-state");
 }
 
 class FileStore implements StateStore {
@@ -133,12 +134,12 @@ class BlobStore implements StateStore {
 let cached: StateStore | undefined;
 
 export function blobConfigured(): boolean {
-  return Boolean(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
+  return Boolean(env.BLOB_STORE_ID || env.BLOB_READ_WRITE_TOKEN);
 }
 
 export function getStateStore(): StateStore {
   if (cached) return cached;
-  cached = blobConfigured() ? new BlobStore(process.env.RP_STATE_PREFIX ?? "rp-state") : new FileStore();
+  cached = blobConfigured() ? new BlobStore(env.RP_STATE_PREFIX) : new FileStore();
   return cached;
 }
 

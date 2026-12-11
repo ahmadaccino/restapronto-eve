@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Proves the group-chat path, not just the tool:
  *
@@ -11,13 +11,19 @@
  * Uses eve's mock model (EVE_MOCK_AUTHORED_MODELS=1), which routes a message that
  * names the tool. No Sendblue account, no model key, no outbound message.
  *
- * Usage: node scripts/prove-chat.mjs
+ * Usage: bun apps/agent/scripts/prove-chat.ts
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
-import { createServer } from "node:net";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+interface TranscriptLine {
+  id: string;
+  threadId: string;
+  text: string;
+  at: string;
+}
 
 const stateDir = mkdtempSync(join(tmpdir(), "rp-chat-"));
 // Unique per run. eve strands a chat address when its session is killed mid-turn
@@ -26,39 +32,48 @@ const stateDir = mkdtempSync(join(tmpdir(), "rp-chat-"));
 const RUN_ID = Math.random().toString(36).slice(2, 8);
 const THREAD = `console:imessage-grp-${RUN_ID}`;
 
-function log(step, detail) {
+function log(step: string, detail?: unknown): void {
   console.log(`\n▸ ${step}${detail ? `\n  ${String(detail).replace(/\n/g, "\n  ")}` : ""}`);
 }
-function fail(message) {
+
+function fail(message: string): never {
   console.error(`\n✗ ${message}`);
   process.exit(1);
 }
 
-async function pickFreePort(start) {
+/** A bind on the port is the honest check; Bun.serve throws when it is taken. */
+function isPortFree(port: number): boolean {
+  try {
+    const probe = Bun.serve({ hostname: "0.0.0.0", port, fetch: () => new Response(null) });
+    probe.stop(true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pickFreePort(start: number): number {
   for (let port = start; port < start + 60; port += 1) {
-    const free = await new Promise((resolve) => {
-      const server = createServer();
-      server.once("error", () => resolve(false));
-      server.once("listening", () => server.close(() => resolve(true)));
-      server.listen(port, "0.0.0.0");
-    });
-    if (free) return port;
+    if (isPortFree(port)) return port;
   }
   throw new Error("no free port");
 }
 
-const port = await pickFreePort(2700);
+const port = pickFreePort(2700);
 const base = `http://127.0.0.1:${port}`;
 
+// `eve start` spawns the server as a child, so the wrapper must own a process
+// group (detached) for the cleanup kill to reach the listener. Bun.spawn has no
+// process-group option, and node:child_process' spawn runs fine under Bun.
 const child = spawn("./node_modules/.bin/eve", ["start"], {
-  cwd: new URL("..", import.meta.url).pathname,
+  cwd: join(import.meta.dir, ".."),
   env: {
     ...process.env,
     PORT: String(port),
     RP_STATE_DIR: stateDir,
     // Isolated workflow world: a run killed mid-flight is stranded forever, and
     // a shared world would replay those leftovers into this run's transcript.
-    WORKFLOW_LOCAL_DATA_DIR: join(stateDir, 'workflow-data'),
+    WORKFLOW_LOCAL_DATA_DIR: join(stateDir, "workflow-data"),
     EVE_MOCK_AUTHORED_MODELS: "1",
     RP_POC_ALLOW_ANONYMOUS: "1",
     TASTE_FORM_BASE_URL: "http://localhost:3100",
@@ -66,18 +81,18 @@ const child = spawn("./node_modules/.bin/eve", ["start"], {
   stdio: ["ignore", "pipe", "pipe"],
   detached: true,
 });
-const logs = [];
-child.stdout.on("data", (chunk) => logs.push(String(chunk)));
-child.stderr.on("data", (chunk) => logs.push(String(chunk)));
+const logs: string[] = [];
+child.stdout?.on("data", (chunk) => logs.push(String(chunk)));
+child.stderr?.on("data", (chunk) => logs.push(String(chunk)));
 
-function transcript() {
-  const path = join(stateDir, "transcript.jsonl");
-  if (!existsSync(path)) return [];
-  const byId = new Map();
-  for (const line of readFileSync(path, "utf8").split("\n")) {
+async function transcript(): Promise<TranscriptLine[]> {
+  const file = Bun.file(join(stateDir, "transcript.jsonl"));
+  if (!(await file.exists())) return [];
+  const byId = new Map<string, TranscriptLine>();
+  for (const line of (await file.text()).split("\n")) {
     if (!line.trim()) continue;
     try {
-      const parsed = JSON.parse(line);
+      const parsed = JSON.parse(line) as TranscriptLine;
       byId.set(parsed.id, parsed);
     } catch {
       /* torn line */
@@ -86,23 +101,23 @@ function transcript() {
   return [...byId.values()].sort((a, b) => a.at.localeCompare(b.at));
 }
 
-async function waitFor(predicate, timeoutMs, label) {
+async function waitFor<T>(predicate: () => Promise<T | undefined>, timeoutMs: number, label: string): Promise<T> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    const value = predicate();
+    const value = await predicate();
     if (value) return value;
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await Bun.sleep(250);
   }
-  fail(`timed out waiting for ${label}\n${logs.join("")}`);
+  return fail(`timed out waiting for ${label}\n${logs.join("")}`);
 }
 
 /** Same as waitFor, but returns undefined instead of exiting, for retry loops. */
-async function tryWaitFor(predicate, timeoutMs) {
+async function tryWaitFor<T>(predicate: () => Promise<T | undefined>, timeoutMs: number): Promise<T | undefined> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    const value = predicate();
+    const value = await predicate();
     if (value) return value;
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await Bun.sleep(250);
   }
   return undefined;
 }
@@ -132,7 +147,11 @@ const answers = [
 ];
 
 try {
-  await waitFor(() => logs.join("").includes("server listening"), 90_000, "eve server");
+  await waitFor(
+    async () => (logs.join("").includes("server listening") ? true : undefined),
+    90_000,
+    "eve server",
+  );
   log("eve agent up", `${base} · thread ${THREAD}`);
 
   // Warm-up: the very first workflow-tool call in a cold process pays for the
@@ -144,17 +163,16 @@ try {
     body: JSON.stringify({ threadId: "console:warmup", userName: "Aisha", text: "@restapronto hi" }),
   });
   if (!warm.ok) fail(`warm-up message rejected: ${warm.status}`);
-  await waitFor(() => transcript().length > 0, 120_000, "warm-up reply");
+  await waitFor(async () => ((await transcript()).length > 0 ? true : undefined), 120_000, "warm-up reply");
   log("warm-up reply received", "cold start paid");
 
   // Deliver the mention, retrying like a messaging provider's webhook would. The
   // first inbound message to a cold eve process is occasionally dropped before it
   // reaches the channel (seen across repeated local runs); a provider retries, so
   // the proof does too rather than pretending the first attempt always lands.
-  let inbound;
-  let link;
+  let link: TranscriptLine | undefined;
   for (let attempt = 1; attempt <= 4; attempt += 1) {
-    inbound = await fetch(`${base}/eve/v1/console`, {
+    const inbound = (await fetch(`${base}/eve/v1/console`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -162,12 +180,12 @@ try {
         userName: "Aisha",
         text: '@restapronto start_taste_round with expected to "3" and deadlineMinutes to "9"',
       }),
-    }).then((r) => r.json());
+    }).then((r) => r.json())) as { ok?: boolean; [key: string]: unknown };
     if (!inbound.ok) fail(`the chat webhook rejected the message: ${JSON.stringify(inbound)}`);
     log(`inbound mention accepted (attempt ${attempt})`, JSON.stringify(inbound));
 
     link = await tryWaitFor(
-      () => transcript().find((line) => line.text.includes("/f/")),
+      async () => (await transcript()).find((line) => line.text.includes("/f/")),
       30_000,
     );
     if (link) break;
@@ -186,13 +204,13 @@ try {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ groupId, answers: answer }),
     });
-    const body = await response.json();
+    const body = (await response.json()) as { resumed?: boolean; [key: string]: unknown };
     if (!body.resumed) fail(`submission ${index + 1} did not resume: ${JSON.stringify(body)}`);
     log(`form tap ${index + 1}/3 from ${answer.name}`, JSON.stringify(body));
   }
 
   const shortlist = await waitFor(
-    () => transcript().find((line) => line.text.includes("shortlist")),
+    async () => (await transcript()).find((line) => line.text.includes("shortlist")),
     90_000,
     "ranked shortlist",
   );
@@ -204,7 +222,7 @@ try {
   console.log("\n✓ pass — chat → tool → hook → rank → post");
 } finally {
   try {
-    process.kill(-child.pid, "SIGKILL");
+    process.kill(-child.pid!, "SIGKILL");
   } catch {
     /* gone */
   }

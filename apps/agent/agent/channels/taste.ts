@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getGroup, getResult, recordSubmission } from "../../lib/rounds-store.js";
 import { tasteHookToken } from "../../lib/rounds.js";
 import { TasteSubmissionSchema } from "../../lib/taste-form.js";
+import { env } from "../../lib/env.js";
 
 const SubmitBodySchema = z.object({
   groupId: z.string().min(1),
@@ -27,7 +28,7 @@ export default defineChannel({
   // The taste form posts from the browser, so this route needs CORS. Narrow
   // `origin` to the deployed form's URL before this is reachable from anywhere.
   cors: {
-    origin: (process.env.TASTE_FORM_ORIGIN ?? "http://localhost:3100")
+    origin: (env.TASTE_FORM_ORIGIN ?? "http://localhost:3100")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),

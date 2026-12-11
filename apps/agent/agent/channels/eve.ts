@@ -1,5 +1,6 @@
 import { eveChannel } from "eve/channels/eve";
 import { localDev, none, placeholderAuth, vercelOidc } from "eve/channels/auth";
+import { env } from "../../lib/env.js";
 
 /**
  * Route auth for the agent's own HTTP surface.
@@ -10,7 +11,7 @@ import { localDev, none, placeholderAuth, vercelOidc } from "eve/channels/auth";
  * a throwaway environment. Without it, eve fails closed, which is what you want
  * the moment this is reachable from a network.
  */
-const allowAnonymous = process.env.RP_POC_ALLOW_ANONYMOUS === "1";
+const allowAnonymous = env.RP_POC_ALLOW_ANONYMOUS;
 
 export default eveChannel({
   auth: [

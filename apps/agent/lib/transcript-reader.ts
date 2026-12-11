@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { env } from "./env.js";
 
 export interface TranscriptLine {
   id: string;
@@ -11,7 +12,7 @@ export interface TranscriptLine {
 
 /** Reads the console adapter's append-only log, last write per message id wins. */
 export function readTranscript(): TranscriptLine[] {
-  const dir = process.env.RP_STATE_DIR;
+  const dir = env.RP_STATE_DIR;
   if (!dir) return [];
   const path = join(dir, "transcript.jsonl");
   if (!existsSync(path)) return [];

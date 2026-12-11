@@ -4,13 +4,14 @@
   "type": "module",
   "scripts": {
     "eve": "eve",
-    "dev": "eve dev",
+    "dev": "varlock run -- eve dev",
     "build": "eve build",
-    "start": "eve start",
+    "start": "varlock run -- eve start",
+    "env:check": "varlock load",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "prove:eve": "node scripts/prove-eve.mjs",
-    "prove:deadline": "node scripts/prove-deadline.mjs"
+    "prove:eve": "bun scripts/prove-eve.ts",
+    "prove:deadline": "bun scripts/prove-deadline.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.136",
@@ -20,9 +21,11 @@
     "@vercel/blob": "^2.9.0",
     "chat": "^4.47.0",
     "eve": "1.10.0",
+    "varlock": "^1.26.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/bun": "^1.4.5",
     "@types/node": "^26.6.11",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"

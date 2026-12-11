@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { varlockNextConfigPlugin } from "@varlock/nextjs-integration/plugin";
 
 /**
  * The form posts to `/eve/*` on its own origin. Next proxies that to the agent,
@@ -24,4 +25,11 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/**
+ * Varlock owns this app's env loading: `apps/web/.env.schema` declares and
+ * validates every var, and the plugin adds log redaction + leak detection.
+ * `freezeIntoBundle: "auto"` bakes the resolved env into the build on Vercel,
+ * where varlock cannot resolve at request time — that needs `_VARLOCK_ENV_KEY`
+ * in the Vercel project (build and runtime); see README.
+ */
+export default varlockNextConfigPlugin({ freezeIntoBundle: "auto" })(nextConfig);
