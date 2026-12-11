@@ -7,21 +7,39 @@
  *
  * Usage: bun apps/agent/scripts/run-local.ts
  */
-import { join } from "node:path";
 
-const appDir = join(import.meta.dir, "..");
+const appDir = `${import.meta.dir}/..`;
 
-if (!(await Bun.file(join(appDir, ".env.local")).exists())) {
+if (!(await Bun.file(`${appDir}/.env.local`).exists())) {
   console.error("missing .env.local — copy .env.example and fill it in (names/types: .env.schema)");
   process.exit(1);
 }
 
+// `bun --bun x eve` keeps the agent on Bun: its lib code uses Bun.file / Bun.$,
+// and the deployed app runs on the Vercel Bun runtime.
 const proc = Bun.spawn(
-  ["pnpm", "exec", "varlock", "run", "--", "eve", "start", "--host", "127.0.0.1", "--port", process.env.AGENT_PORT ?? "2000"],
+  [
+    process.execPath,
+    "x",
+    "varlock",
+    "run",
+    "--",
+    process.execPath,
+    "--bun",
+    "x",
+    "eve",
+    "start",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    Bun.env.AGENT_PORT ?? "2000",
+  ],
   {
     cwd: appDir,
     env: process.env,
-    stdio: ["inherit", "inherit", "inherit"],
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
   },
 );
 

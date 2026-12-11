@@ -7,10 +7,6 @@
  *
  * Usage: bun apps/agent/scripts/prove-deadline.ts
  */
-import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 interface TranscriptLine {
   id: string;
@@ -19,7 +15,9 @@ interface TranscriptLine {
   at: string;
 }
 
-const stateDir = mkdtempSync(join(tmpdir(), "rp-deadline-"));
+// Bun has no `mkdir` API of its own; the shell's `mktemp -d` is the tidy way to
+// get a unique temporary directory.
+const stateDir = (await Bun.$`mktemp -d ${Bun.env.TMPDIR ?? "/tmp"}/rp-deadline-XXXXXX`.text()).trim();
 
 function log(step: string, detail?: unknown): void {
   console.log(`\n▸ ${step}${detail ? `\n  ${String(detail).replace(/\n/g, "\n  ")}` : ""}`);
@@ -48,33 +46,74 @@ function pickFreePort(start: number): number {
   throw new Error("no free port");
 }
 
+/** Pids holding `port`, so cleanup can prove the port really is free again. */
+async function listenersOn(port: number): Promise<number[]> {
+  // `-sTCP:LISTEN` matters: without it lsof also matches clients, i.e. this script.
+  const { stdout } = await Bun.$`lsof -ti tcp:${port} -sTCP:LISTEN`.nothrow().quiet();
+  return stdout
+    .toString()
+    .split("\n")
+    .map((line) => Number(line.trim()))
+    .filter((pid) => Number.isInteger(pid) && pid > 0);
+}
+
+/**
+ * Waits until nothing listens on `port`, killing whoever does.
+ *
+ * `eve start` runs the server as its own child, and Bun.spawn has no
+ * process-group option, so killing the wrapper alone can leave the listener
+ * holding the port. This is the equivalent of the old `kill(-pid)`.
+ */
+async function freePort(port: number, timeoutMs = 15_000): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (isPortFree(port)) return;
+    for (const pid of await listenersOn(port)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }
+    await Bun.sleep(200);
+  }
+  throw new Error(`port ${port} was still in use after ${timeoutMs}ms`);
+}
+
+/** Drains a subprocess pipe into `logs`; an unread pipe would eventually block it. */
+async function collect(stream: ReadableStream<Uint8Array>, logs: string[]): Promise<void> {
+  const decoder = new TextDecoder();
+  for await (const chunk of stream) logs.push(decoder.decode(chunk, { stream: true }));
+}
+
 const port = pickFreePort(2500);
 const base = `http://127.0.0.1:${port}`;
 
-// `eve start` spawns the server as a child, so the wrapper must own a process
-// group (detached) for the cleanup kill to reach the listener. Bun.spawn has no
-// process-group option, and node:child_process' spawn runs fine under Bun.
-const child = spawn("./node_modules/.bin/eve", ["start"], {
-  cwd: join(import.meta.dir, ".."),
+// Run eve's CLI with Bun itself (not the .bin shell shim, whose node shebang would
+// put it on Node): `eve start` spawns the built server with process.execPath, so
+// the server only gets the Bun global if this process is Bun.
+const child = Bun.spawn([process.execPath, "./node_modules/eve/bin/eve.js", "start"], {
+  cwd: `${import.meta.dir}/..`,
   env: {
     ...process.env,
     PORT: String(port),
     RP_STATE_DIR: stateDir,
     // Isolated workflow world: a run killed mid-flight is stranded forever, and
     // a shared world would replay those leftovers into this run's transcript.
-    WORKFLOW_LOCAL_DATA_DIR: join(stateDir, "workflow-data"),
+    WORKFLOW_LOCAL_DATA_DIR: `${stateDir}/workflow-data`,
     EVE_MOCK_AUTHORED_MODELS: "1",
     RP_POC_ALLOW_ANONYMOUS: "1",
   },
-  stdio: ["ignore", "pipe", "pipe"],
-  detached: true,
+  stdin: "ignore",
+  stdout: "pipe",
+  stderr: "pipe",
 });
 const logs: string[] = [];
-child.stdout?.on("data", (chunk) => logs.push(String(chunk)));
-child.stderr?.on("data", (chunk) => logs.push(String(chunk)));
+void collect(child.stdout as ReadableStream<Uint8Array>, logs);
+void collect(child.stderr as ReadableStream<Uint8Array>, logs);
 
 async function transcript(): Promise<TranscriptLine[]> {
-  const file = Bun.file(join(stateDir, "transcript.jsonl"));
+  const file = Bun.file(`${stateDir}/transcript.jsonl`);
   if (!(await file.exists())) return [];
   const byId = new Map<string, TranscriptLine>();
   for (const line of (await file.text()).split("\n")) {
@@ -148,9 +187,9 @@ try {
   log(`workflow closed itself after ${Math.round((Date.now() - started) / 1000)}s`, closed.text);
   console.log("\n✓ pass — deadline path");
 } finally {
-  try {
-    process.kill(-child.pid!, "SIGKILL");
-  } catch {
-    /* gone */
-  }
+  child.kill("SIGKILL");
+  await Promise.race([child.exited, Bun.sleep(10_000)]);
+  await freePort(port).catch(() => {
+    /* the deadline proof is about the workflow, not the teardown */
+  });
 }

@@ -6,9 +6,6 @@ import type {
   RawMessage,
   ThreadInfo,
 } from "chat";
-import { appendFileSync, mkdirSync } from "node:fs";
-import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
 import { Message, markdownToPlainText, stringifyMarkdown } from "chat";
 import { env } from "./env.js";
 
@@ -41,15 +38,17 @@ export function createConsoleAdapter(options: { userName?: string } = {}) {
   // across processes for a TTL, so ids must be unique per run. A plain counter
   // restarts at 1 in every new process, and eve's local world remembers the
   // recent keys — which silently drops the first message of a fresh run.
-  const runId = randomUUID().slice(0, 8);
+  const runId = crypto.randomUUID().slice(0, 8);
   const nextId = () => `msg_${runId}_${(sequence += 1).toString().padStart(4, "0")}`;
   const now = () => new Date().toISOString();
-  const record = (message: ConsoleMessage) => {
+  const record = async (message: ConsoleMessage) => {
     const dir = env.RP_STATE_DIR;
     if (!dir) return;
-    const path = join(dir, "transcript.jsonl");
-    mkdirSync(dirname(path), { recursive: true });
-    appendFileSync(path, `${JSON.stringify(message)}\n`);
+    const path = `${dir}/transcript.jsonl`;
+    // Append, not overwrite: the log is what a restart reads back. Bun has no
+    // sync append, and Bun.file().writer() truncates, so shell `>>` it is.
+    await Bun.$`mkdir -p ${dir}`.quiet();
+    await Bun.$`printf %s ${`${JSON.stringify(message)}\n`} >> ${path}`.quiet();
   };
 
   const toText = (message: AdapterPostableMessage): string => {
@@ -96,7 +95,7 @@ export function createConsoleAdapter(options: { userName?: string } = {}) {
       const id = nextId();
       const entry: ConsoleMessage = { id, threadId, text: toText(message), edited: false, at: now() };
       messages.set(id, entry);
-      record(entry);
+      await record(entry);
       console.log(`[console:${threadId}] ${entry.text}`);
       return { id, threadId, raw: { id } };
     },
@@ -108,7 +107,7 @@ export function createConsoleAdapter(options: { userName?: string } = {}) {
         ? { ...existing, text, edited: true, at: now() }
         : { id: messageId, threadId, text, edited: true, at: now() };
       messages.set(messageId, entry);
-      record(entry);
+      await record(entry);
       console.log(`[console:${threadId}] (edit ${messageId}) ${text}`);
       return { id: messageId, threadId, raw: { id: messageId } };
     },

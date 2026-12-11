@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "eve": "eve",
-    "dev": "varlock run -- eve dev",
-    "build": "eve build",
-    "start": "varlock run -- eve start",
+    "eve": "bun node_modules/eve/bin/eve.js",
+    "dev": "varlock run -- bun node_modules/eve/bin/eve.js dev",
+    "build": "bun node_modules/eve/bin/eve.js build",
+    "start": "varlock run -- bun node_modules/eve/bin/eve.js start",
     "env:check": "varlock load",
-    "test": "vitest run",
+    "test": "bun --bun x vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "prove:eve": "bun scripts/prove-eve.ts",
     "prove:deadline": "bun scripts/prove-deadline.ts"

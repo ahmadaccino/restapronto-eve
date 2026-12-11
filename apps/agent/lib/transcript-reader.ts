@@ -1,5 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { env } from "./env.js";
 
 export interface TranscriptLine {
@@ -11,13 +9,14 @@ export interface TranscriptLine {
 }
 
 /** Reads the console adapter's append-only log, last write per message id wins. */
-export function readTranscript(): TranscriptLine[] {
+export async function readTranscript(): Promise<TranscriptLine[]> {
   const dir = env.RP_STATE_DIR;
   if (!dir) return [];
-  const path = join(dir, "transcript.jsonl");
-  if (!existsSync(path)) return [];
+  // A BunFile is a lazy Blob, so existence and contents are both awaited.
+  const file = Bun.file(`${dir}/transcript.jsonl`);
+  if (!(await file.exists())) return [];
   const byId = new Map<string, TranscriptLine>();
-  for (const line of readFileSync(path, "utf8").split("\n")) {
+  for (const line of (await file.text()).split("\n")) {
     if (line.trim().length === 0) continue;
     try {
       const parsed = JSON.parse(line) as TranscriptLine;

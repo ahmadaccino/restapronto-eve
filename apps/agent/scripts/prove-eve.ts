@@ -15,10 +15,6 @@
  *
  * Usage: bun apps/agent/scripts/prove-eve.ts [--keep-artifacts]
  */
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 interface TranscriptLine {
   id: string;
@@ -36,12 +32,14 @@ interface Submission {
 }
 
 interface ServerHandle {
-  child: ChildProcess;
+  child: Bun.Subprocess;
   logs: string[];
 }
 
-const BASE_PORT = Number(process.env.PROVE_PORT ?? 2311);
-const stateDir = mkdtempSync(join(tmpdir(), "rp-prove-"));
+const BASE_PORT = Number(Bun.env.PROVE_PORT ?? 2311);
+// Bun has no `mkdir` API of its own; the shell's `mktemp -d` is the tidy way to
+// get a unique temporary directory.
+const stateDir = (await Bun.$`mktemp -d ${Bun.env.TMPDIR ?? "/tmp"}/rp-prove-XXXXXX`.text()).trim();
 let PORT = BASE_PORT;
 let BASE = `http://127.0.0.1:${PORT}`;
 const submissions: Submission[] = [
@@ -99,44 +97,77 @@ function pickFreePortFrom(start: number): number {
   throw new Error("no free port found");
 }
 
+/** Pids holding `port`, so cleanup can prove the port really is free again. */
+async function listenersOn(port: number): Promise<number[]> {
+  // `-sTCP:LISTEN` matters: without it lsof also matches clients, i.e. this script.
+  const { stdout } = await Bun.$`lsof -ti tcp:${port} -sTCP:LISTEN`.nothrow().quiet();
+  return stdout
+    .toString()
+    .split("\n")
+    .map((line) => Number(line.trim()))
+    .filter((pid) => Number.isInteger(pid) && pid > 0);
+}
+
+/**
+ * Waits until nothing listens on `port`, killing whoever does.
+ *
+ * `eve start` runs the server as its own child, and Bun.spawn has no
+ * process-group option, so killing the wrapper alone can leave the listener
+ * holding the port. This is the equivalent of the old `kill(-pid)`.
+ */
+async function freePort(port: number, timeoutMs = 15_000): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (isPortFree(port)) return;
+    for (const pid of await listenersOn(port)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }
+    await Bun.sleep(200);
+  }
+  throw new Error(`port ${port} was still in use after ${timeoutMs}ms`);
+}
+
+/** Drains a subprocess pipe into `logs`; an unread pipe would eventually block it. */
+async function collect(stream: ReadableStream<Uint8Array>, logs: string[]): Promise<void> {
+  const decoder = new TextDecoder();
+  for await (const chunk of stream) logs.push(decoder.decode(chunk, { stream: true }));
+}
+
 function startServer(): ServerHandle {
-  // `eve start` spawns the server as a child, so the wrapper must own a process
-  // group (detached) for `stopServer` to reach the listener. Bun.spawn has no
-  // process-group option, and node:child_process' spawn runs fine under Bun.
-  const child = spawn("./node_modules/.bin/eve", ["start"], {
-    cwd: join(import.meta.dir, ".."),
+  // Run eve's CLI with Bun itself (not the .bin shell shim, whose node shebang
+  // would put it on Node): `eve start` spawns the built server with
+  // process.execPath, so the server only gets the Bun global if this process is
+  // Bun. The app's Bun.file / Bun.$ code and the Vercel Bun runtime both need it.
+  const child = Bun.spawn([process.execPath, "./node_modules/eve/bin/eve.js", "start"], {
+    cwd: `${import.meta.dir}/..`,
     env: {
       ...process.env,
       PORT: String(PORT),
       RP_STATE_DIR: stateDir,
       // Isolated workflow world: a run killed mid-flight is stranded forever, and
       // a shared world would replay those leftovers into this run's transcript.
-      WORKFLOW_LOCAL_DATA_DIR: join(stateDir, "workflow-data"),
+      WORKFLOW_LOCAL_DATA_DIR: `${stateDir}/workflow-data`,
       EVE_MOCK_AUTHORED_MODELS: "1",
       RP_POC_ALLOW_ANONYMOUS: "1",
     },
-    stdio: ["ignore", "pipe", "pipe"],
-    // Own process group: `eve start` spawns the server as a child, so killing the
-    // wrapper alone would leave the listener holding the port.
-    detached: true,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
   });
   const logs: string[] = [];
-  child.stdout?.on("data", (chunk) => logs.push(String(chunk)));
-  child.stderr?.on("data", (chunk) => logs.push(String(chunk)));
+  void collect(child.stdout as ReadableStream<Uint8Array>, logs);
+  void collect(child.stderr as ReadableStream<Uint8Array>, logs);
   return { child, logs };
 }
 
-async function stopServer(server: ServerHandle, signal: NodeJS.Signals = "SIGKILL"): Promise<void> {
-  try {
-    process.kill(-server.child.pid!, signal);
-  } catch {
-    /* already gone */
-  }
-  const started = Date.now();
-  while (Date.now() - started < 15_000) {
-    if (!server.child.pid || server.child.exitCode !== null || server.child.signalCode !== null) return;
-    await Bun.sleep(200);
-  }
+async function stopServer(server: ServerHandle): Promise<void> {
+  server.child.kill("SIGKILL");
+  await Promise.race([server.child.exited, Bun.sleep(15_000)]);
+  await freePort(PORT);
 }
 
 async function waitForReady(logs: string[], timeoutMs = 90_000): Promise<void> {
@@ -149,7 +180,7 @@ async function waitForReady(logs: string[], timeoutMs = 90_000): Promise<void> {
 }
 
 async function readTranscript(): Promise<TranscriptLine[]> {
-  const file = Bun.file(join(stateDir, "transcript.jsonl"));
+  const file = Bun.file(`${stateDir}/transcript.jsonl`);
   if (!(await file.exists())) return [];
   const byId = new Map<string, TranscriptLine>();
   for (const line of (await file.text()).split("\n")) {
@@ -259,7 +290,7 @@ try {
   log("workflow resumed and posted results after restart", shortlist.text);
 
   // The file store writes one document per key: rounds/<groupId>.json.
-  const ranked = await Bun.file(join(stateDir, "rounds", `${groupId}.json`)).text();
+  const ranked = await Bun.file(`${stateDir}/rounds/${groupId}.json`).text();
   console.log(`\n✓ pass — ${steps.length} checkpoints`);
   if (process.argv.includes("--keep-artifacts")) {
     console.log(`  state kept at ${stateDir}`);

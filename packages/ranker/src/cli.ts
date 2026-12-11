@@ -35,7 +35,7 @@ function printHelp(): void {
   console.log(`restapronto ranker
 
 Usage:
-  pnpm rank [flags]
+  bun run rank [flags]
 
 Flags:
   --offline         force the labeled haversine fallback (no OSRM call)

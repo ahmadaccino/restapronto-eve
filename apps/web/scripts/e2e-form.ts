@@ -11,14 +11,12 @@
  *
  * Usage: bun apps/web/scripts/e2e-form.ts
  */
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { chromium } from "@playwright/test";
 
-const WEB_BASE_URL = (process.env.WEB_BASE_URL ?? "http://localhost:3100").replace(/\/+$/, "");
-const stateDir = mkdtempSync(join(tmpdir(), "rp-e2e-"));
+const WEB_BASE_URL = (Bun.env.WEB_BASE_URL ?? "http://localhost:3100").replace(/\/+$/, "");
+// Bun has no `mkdir` API of its own; the shell's `mktemp -d` is the tidy way to
+// get a unique temporary directory.
+const stateDir = (await Bun.$`mktemp -d ${Bun.env.TMPDIR ?? "/tmp"}/rp-e2e-XXXXXX`.text()).trim();
 const people = ["Aisha", "Dev", "Priya"] as const;
 
 interface TranscriptLine {
@@ -71,7 +69,7 @@ function isPortFree(port: number): boolean {
 
 // The web form's submit target comes from the web app's AGENT_BASE_URL, so the
 // agent has to listen where the page points rather than on a random port.
-const port = Number(process.env.E2E_AGENT_PORT ?? 2000);
+const port = Number(Bun.env.E2E_AGENT_PORT ?? 2000);
 if (!isPortFree(port)) {
   fail(
     `port ${port} is busy. The web app is configured to POST to AGENT_BASE_URL ` +
@@ -80,32 +78,73 @@ if (!isPortFree(port)) {
 }
 const agentBaseUrl = `http://127.0.0.1:${port}`;
 
-// `eve start` spawns the server as a child, so the wrapper must own a process
-// group (detached) for the cleanup kill to reach the listener. Bun.spawn has no
-// process-group option, and node:child_process' spawn runs fine under Bun.
-const child: ChildProcess = spawn("./node_modules/.bin/eve", ["start"], {
+/** Pids holding `port`, so cleanup can prove the port really is free again. */
+async function listenersOn(port: number): Promise<number[]> {
+  // `-sTCP:LISTEN` matters: without it lsof also matches clients, i.e. this script.
+  const { stdout } = await Bun.$`lsof -ti tcp:${port} -sTCP:LISTEN`.nothrow().quiet();
+  return stdout
+    .toString()
+    .split("\n")
+    .map((line) => Number(line.trim()))
+    .filter((pid) => Number.isInteger(pid) && pid > 0);
+}
+
+/**
+ * Waits until nothing listens on `port`, killing whoever does.
+ *
+ * `eve start` runs the server as its own child, and Bun.spawn has no
+ * process-group option, so killing the wrapper alone can leave the listener
+ * holding the port. This is the equivalent of the old `kill(-pid)`.
+ */
+async function freePort(port: number, timeoutMs = 15_000): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (isPortFree(port)) return;
+    for (const pid of await listenersOn(port)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }
+    await Bun.sleep(200);
+  }
+  throw new Error(`port ${port} was still in use after ${timeoutMs}ms`);
+}
+
+/** Drains a subprocess pipe into `logs`; an unread pipe would eventually block it. */
+async function collect(stream: ReadableStream<Uint8Array>, logs: string[]): Promise<void> {
+  const decoder = new TextDecoder();
+  for await (const chunk of stream) logs.push(decoder.decode(chunk, { stream: true }));
+}
+
+// Run eve's CLI with Bun itself (not the .bin shell shim, whose node shebang would
+// put it on Node): `eve start` spawns the built server with process.execPath, so
+// the server only gets the Bun global if this process is Bun.
+const child = Bun.spawn([process.execPath, "./node_modules/eve/bin/eve.js", "start"], {
   // The eve app lives in apps/agent; this script lives in apps/web/scripts.
-  cwd: join(import.meta.dir, "../../agent"),
+  cwd: `${import.meta.dir}/../../agent`,
   env: {
     ...process.env,
     PORT: String(port),
     RP_STATE_DIR: stateDir,
     // Isolated workflow world: a stranded run from an earlier killed proof would
     // otherwise replay into this run's transcript.
-    WORKFLOW_LOCAL_DATA_DIR: join(stateDir, "workflow-data"),
+    WORKFLOW_LOCAL_DATA_DIR: `${stateDir}/workflow-data`,
     EVE_MOCK_AUTHORED_MODELS: "1",
     RP_POC_ALLOW_ANONYMOUS: "1",
     TASTE_FORM_BASE_URL: WEB_BASE_URL,
   },
-  stdio: ["ignore", "pipe", "pipe"],
-  detached: true,
+  stdin: "ignore",
+  stdout: "pipe",
+  stderr: "pipe",
 });
 const logs: string[] = [];
-child.stdout?.on("data", (chunk) => logs.push(String(chunk)));
-child.stderr?.on("data", (chunk) => logs.push(String(chunk)));
+void collect(child.stdout as ReadableStream<Uint8Array>, logs);
+void collect(child.stderr as ReadableStream<Uint8Array>, logs);
 
 async function readTranscript(): Promise<TranscriptLine[]> {
-  const file = Bun.file(join(stateDir, "transcript.jsonl"));
+  const file = Bun.file(`${stateDir}/transcript.jsonl`);
   if (!(await file.exists())) return [];
   const byId = new Map<string, TranscriptLine>();
   for (const line of (await file.text()).split("\n")) {
@@ -232,9 +271,9 @@ try {
 
   console.log("\n✓ pass — form → resume → rank → post");
 } finally {
-  try {
-    process.kill(-child.pid!, "SIGKILL");
-  } catch {
-    /* gone */
-  }
+  child.kill("SIGKILL");
+  await Promise.race([child.exited, Bun.sleep(10_000)]);
+  await freePort(port).catch(() => {
+    /* the form proof is about the round, not the teardown */
+  });
 }

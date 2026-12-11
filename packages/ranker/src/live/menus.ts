@@ -164,11 +164,11 @@ export async function enrichMenus(
       const url = candidate.menuUrl as string;
       const key = cacheKey(["firecrawl-menu", url]);
       try {
-        let value = options.noCache ? undefined : readCache<MenuExtraction>("firecrawl", key);
+        let value = options.noCache ? undefined : await readCache<MenuExtraction>("firecrawl", key);
         if (value === undefined) {
           value = await extractor.extract(url);
           creditsUsed += 1;
-          writeCache("firecrawl", key, value, TTL.firecrawl);
+          await writeCache("firecrawl", key, value, TTL.firecrawl);
         }
         updates.set(index, mergeExtraction(candidate, value));
         enriched += 1;

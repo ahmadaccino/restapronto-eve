@@ -11,15 +11,14 @@
  * still worth capturing once.
  */
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { join } from "node:path";
 
-const baseUrl = (process.argv[2] ?? process.env.WEB_BASE_URL ?? "http://localhost:3100").replace(/\/+$/, "");
-const outDir = join(import.meta.dir, "../../../artifacts");
+const baseUrl = (process.argv[2] ?? Bun.env.WEB_BASE_URL ?? "http://localhost:3100").replace(/\/+$/, "");
+const outDir = `${import.meta.dir}/../../../artifacts`;
 // `Bun.write` has no mkdir; Bun shell is the cross-platform directory tool here.
 await Bun.$`mkdir -p ${outDir}`.quiet();
 
-const group = process.env.BOARD_GROUP_ID ?? "grp_demo3pXk9";
-const token = process.env.BOARD_GROUP_TOKEN ?? `rp-taste-${group}`;
+const group = Bun.env.BOARD_GROUP_ID ?? "grp_demo3pXk9";
+const token = Bun.env.BOARD_GROUP_TOKEN ?? `rp-taste-${group}`;
 const formUrl = `${baseUrl}/f/${group}?t=${token}`;
 const boardUrl = `${baseUrl}/r/${group}`;
 
@@ -48,14 +47,14 @@ async function desktop(name: string, url: string, prepare?: (page: Page) => Prom
   const page = await context.newPage();
   await page.goto(url, { waitUntil: "networkidle" });
   if (prepare) await prepare(page);
-  const path = join(outDir, name);
+  const path = `${outDir}/${name}`;
   await page.screenshot({ path, fullPage: true });
   console.log(`✓ ${path}`);
   await context.close();
 }
 
 async function shot(page: Page, name: string): Promise<void> {
-  const path = join(outDir, name);
+  const path = `${outDir}/${name}`;
   await page.screenshot({ path, fullPage: true });
   console.log(`✓ ${path}`);
 }

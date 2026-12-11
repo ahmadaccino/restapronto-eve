@@ -1,6 +1,3 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cacheKey, readCache, writeCache, TTL } from "../src/live/cache.js";
 import {
@@ -16,7 +13,8 @@ import { parseOsmApi, tilesFor } from "../src/live/osm-api.js";
 import { centroidOf, radiusForPeople } from "../src/live/index.js";
 
 beforeEach(() => {
-  process.env.RP_CACHE_DIR = mkdtempSync(join(tmpdir(), "rp-cache-"));
+  // A fresh directory per test; the cache creates it on first write.
+  process.env.RP_CACHE_DIR = `${Bun.env.TMPDIR ?? "/tmp"}/rp-cache-${crypto.randomUUID()}`;
 });
 
 const overpassBody = {
@@ -101,12 +99,12 @@ describe("Overpass discovery", () => {
 });
 
 describe("cache", () => {
-  it("reads back a value until it expires", () => {
+  it("reads back a value until it expires", async () => {
     const key = cacheKey(["x", 1]);
-    writeCache("t", key, { hello: "world" }, 50);
-    expect(readCache<{ hello: string }>("t", key)).toEqual({ hello: "world" });
-    writeCache("t", key, { hello: "stale" }, -1);
-    expect(readCache("t", key)).toBeUndefined();
+    await writeCache("t", key, { hello: "world" }, 50);
+    expect(await readCache<{ hello: string }>("t", key)).toEqual({ hello: "world" });
+    await writeCache("t", key, { hello: "stale" }, -1);
+    expect(await readCache("t", key)).toBeUndefined();
   });
 
   it("keys on the inputs, not on call order", () => {

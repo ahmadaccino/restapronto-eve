@@ -21,7 +21,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "rank": "bun src/cli.ts",
-    "test": "vitest run",
+    "test": "bun --bun x vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.build.json --noEmit"
   },
   "dependencies": {

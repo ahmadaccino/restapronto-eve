@@ -1,7 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   createGroup,
   getGroup,
@@ -15,7 +12,8 @@ import { formUrlFor, groupIdFromSessionId, tasteHookToken } from "../lib/rounds.
 import { toPeople } from "../lib/roster.js";
 
 function freshState(): string {
-  const dir = mkdtempSync(join(tmpdir(), "rp-agent-test-"));
+  // A unique directory per test; the store creates it on first write.
+  const dir = `${Bun.env.TMPDIR ?? "/tmp"}/rp-agent-test-${crypto.randomUUID()}`;
   process.env.RP_STATE_DIR = dir;
   // The store memoizes its backend; a new directory needs a new file backend.
   resetStateStoreForTests();
@@ -68,7 +66,7 @@ describe("rounds registry", () => {
       expected: 1,
       deadlineMinutes: 5,
     });
-    const parsed = JSON.parse(readFileSync(join(dir, "rounds", "grp_c.json"), "utf8")) as {
+    const parsed = (await Bun.file(`${dir}/rounds/grp_c.json`).json()) as {
       expected: number;
     };
     expect(parsed.expected).toBe(1);

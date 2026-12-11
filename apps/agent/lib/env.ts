@@ -5,7 +5,7 @@ import { ENV } from "varlock/env";
  *
  * Varlock's typed `ENV` object only exists once its runtime has resolved the
  * schema. That happens when the process is started through `varlock run`
- * (`pnpm dev`, `pnpm start`, `pnpm env:check`) or another varlock integration.
+ * (`bun run dev`, `bun run start`, `bun run env:check`) or another varlock integration.
  * A Vercel function boots straight from the platform environment with no
  * varlock CLI to resolve against, so production falls back to `process.env`:
  * same values, same defaults, no behavior change.

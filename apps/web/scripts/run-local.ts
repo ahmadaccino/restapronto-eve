@@ -8,15 +8,17 @@
  *
  * Usage: bun apps/web/scripts/run-local.ts
  */
-import { join } from "node:path";
 
-const appDir = join(import.meta.dir, "..");
-const port = process.env.WEB_PORT ?? "3100";
+const appDir = `${import.meta.dir}/..`;
+const port = Bun.env.WEB_PORT ?? "3100";
 
-const proc = Bun.spawn(["pnpm", "exec", "next", "start", "--port", port], {
+// `--bun` runs Next on Bun, the same runtime the Vercel project uses.
+const proc = Bun.spawn([process.execPath, "--bun", "x", "next", "start", "--port", port], {
   cwd: appDir,
   env: process.env,
-  stdio: ["inherit", "inherit", "inherit"],
+  stdin: "inherit",
+  stdout: "inherit",
+  stderr: "inherit",
 });
 
 // Ctrl-C reaches the child through the shared terminal; mirror its exit code.

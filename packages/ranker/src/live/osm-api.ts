@@ -269,7 +269,7 @@ export async function discoverViaOsmApi(options: OsmApiOptions): Promise<OsmApiR
       tile.maxLng.toFixed(5),
     ]);
     try {
-      const cachedTile = options.noCache ? undefined : readCache<TileValue>("osm-api", key);
+      const cachedTile = options.noCache ? undefined : await readCache<TileValue>("osm-api", key);
       if (cachedTile) {
         places.push(...cachedTile.places);
         bytes += cachedTile.bytes;
@@ -294,7 +294,7 @@ export async function discoverViaOsmApi(options: OsmApiOptions): Promise<OsmApiR
       bytes += xml.length;
       const parsed = parseOsmApi(xml);
       places.push(...parsed);
-      writeCache<TileValue>("osm-api", key, { places: parsed, bytes: xml.length }, TTL.overpass);
+      await writeCache<TileValue>("osm-api", key, { places: parsed, bytes: xml.length }, TTL.overpass);
     } catch (error) {
       errors.push(`tile ${index + 1}/${tiles.length}: ${(error as Error).message}`);
     }

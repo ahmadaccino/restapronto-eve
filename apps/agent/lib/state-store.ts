@@ -1,5 +1,3 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { env } from "./env.js";
 
 /**
@@ -29,7 +27,7 @@ export interface StateStore {
 }
 
 function stateDir(): string {
-  return env.RP_STATE_DIR ?? join(process.cwd(), ".eve", "poc-state");
+  return env.RP_STATE_DIR ?? `${process.cwd()}/.eve/poc-state`;
 }
 
 class FileStore implements StateStore {
@@ -37,37 +35,38 @@ class FileStore implements StateStore {
     // Keys are already path-safe (see key helpers below); keep a second guard so
     // a stray ".." can never escape the state directory.
     const safe = key.replace(/\.\./g, "_").replace(/^\/+/, "");
-    return join(stateDir(), `${safe}.json`);
+    return `${stateDir()}/${safe}.json`;
   }
 
   async read<T>(key: string): Promise<T | undefined> {
     try {
-      return JSON.parse(readFileSync(this.pathFor(key), "utf8")) as T;
+      const file = Bun.file(this.pathFor(key));
+      if (!(await file.exists())) return undefined;
+      return (await file.json()) as T;
     } catch {
       return undefined;
     }
   }
 
   async write(key: string, value: unknown): Promise<void> {
-    const path = this.pathFor(key);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify(value, null, 2));
+    // Bun.write creates the parent directory on the way in.
+    await Bun.write(this.pathFor(key), JSON.stringify(value, null, 2));
   }
 
   async remove(key: string): Promise<void> {
     try {
-      rmSync(this.pathFor(key));
+      await Bun.file(this.pathFor(key)).delete();
     } catch {
       // Already gone.
     }
   }
 
   async keys(prefix: string): Promise<string[]> {
-    const dir = join(stateDir(), prefix.replace(/^\/+|\/+$/g, ""));
     try {
-      return readdirSync(dir)
-        .filter((name) => name.endsWith(".json"))
-        .map((name) => `${prefix.replace(/\/+$/, "")}/${name.slice(0, -".json".length)}`);
+      const glob = new Bun.Glob("*.json").scanSync({
+        cwd: `${stateDir()}/${prefix.replace(/^\/+|\/+$/g, "")}`,
+      });
+      return [...glob].map((name) => `${prefix.replace(/\/+$/, "")}/${name.slice(0, -".json".length)}`);
     } catch {
       return [];
     }

@@ -79,7 +79,7 @@ Built for the **eve Builder Challenge** (deadline Dec 11, 2026). Stack: eve 1.10
 
 | Path | What it is |
 | --- | --- |
-| `packages/ranker` | Ranking engine, live-data clients, CLI (`pnpm rank`) |
+| `packages/ranker` | Ranking engine, live-data clients, CLI (`bun run rank`) |
 | `apps/agent` | eve agent: chat channel, durable workflow tool, taste API |
 | `apps/web` | Next.js landing, tap-only form, results board |
 | `artifacts/` | Playwright screenshots at 390 and 1440 |
@@ -178,16 +178,16 @@ provider.
 ## Run it locally
 
 ```bash
-corepack pnpm install
-corepack pnpm typecheck && corepack pnpm test
+bun install
+bun run typecheck && bun run test
 
 # credentials (never committed)
 cp apps/agent/.env.example apps/agent/.env.local      # fill in
 cp apps/web/.env.example apps/web/.env.local
-corepack pnpm env:check                               # validates both against .env.schema
+bun run env:check                                     # validates both against .env.schema
 
-corepack pnpm --filter web build
-corepack pnpm --filter @rp/agent build
+bun run --filter web build
+bun run --filter @rp/agent build
 
 bun apps/agent/scripts/run-local.ts   # eve on :2000
 bun apps/web/scripts/run-local.ts     # Next on :3100
@@ -195,11 +195,19 @@ bun scripts/public-proxy.ts           # :8080, one origin for both
 cloudflared tunnel --url http://127.0.0.1:8080
 ```
 
-Every script in `scripts/` is TypeScript and runs on Bun (`bun <file>`), using
-Bun's own APIs (`Bun.file`/`Bun.write`, `Bun.serve`, `Bun.spawn`, `Bun.$`,
-`Bun.sleep`). The apps themselves still run on Node — Next, eve and Vercel — so
-app code keeps `node:fs` where a Bun-only API would not exist there. Tests stay
-on Vitest.
+Bun is the only package manager and the only runtime here: `bun.lock` is the
+lockfile, the workspace is declared in the root `package.json`, and every script
+(including the apps, eve's CLI and Next.js) runs on Bun. Authored code uses Bun
+and Web APIs instead of `node:*` — `Bun.file`/`Bun.write`/`Bun.$` for the
+filesystem, `Bun.CryptoHasher` and `crypto.randomUUID()` for hashing and ids,
+`Bun.spawn` for processes, `Bun.serve`/`fetch` for HTTP. `rg "from \"node:"` over
+`apps packages scripts` is empty.
+
+Tests stay on Vitest (the user prefers it over `bun test`), but run it under Bun
+with `bun --bun x vitest run`, which is what makes the `Bun` global available to
+the suites. `packages/ranker` and `apps/agent` each carry a `vitest.config.ts`
+that inlines `zod`, so Vite's ESM transform handles it rather than Bun's
+CJS/ESM interop.
 
 Then register the webhook (the URL is the tunnel plus `/eve/v1/sendblue`):
 
@@ -214,12 +222,14 @@ required/optional, and which values are sensitive — and code reads it through
 Varlock's typed `ENV` instead of raw `process.env`:
 
 - `apps/web/.env.schema` — loaded by the Varlock Next.js integration; the
-  `@next/env` override lives in `pnpm-workspace.yaml`.
-- `apps/agent/.env.schema` — loaded with `varlock run` (`pnpm dev`, `pnpm start`,
-  `scripts/run-local.ts`). A Vercel function has no varlock CLI, so
-  `lib/env.ts` falls back to `process.env` there with the same defaults.
+  `@next/env` override lives in the root `package.json` `overrides` (Bun resolves
+  it the same way pnpm did: Next's `@next/env` becomes
+  `@varlock/nextjs-integration`).
+- `apps/agent/.env.schema` — loaded with `varlock run` (`bun run dev`,
+  `bun run start`, `scripts/run-local.ts`). A Vercel function has no varlock CLI,
+  so `lib/env.ts` falls back to `process.env` there with the same defaults.
 
-`pnpm env:check` loads and validates both. Values live only in `.env.local`
+`bun run env:check` loads and validates both. Values live only in `.env.local`
 (gitignored) or the platform's environment.
 
 | Variable | Where | Purpose |
@@ -252,7 +262,7 @@ GROUP_ID=grp_xxx GROUP_TOKEN=rp-taste-grp_xxx \
 BOARD_GROUP_ID=grp_xxx bun apps/web/scripts/screenshots.ts
 
 # 3. the ranker alone, against the fixture
-corepack pnpm rank
+bun run rank
 ```
 
 `POST /eve/v1/console` drives the whole chat path with no provider:
@@ -267,16 +277,20 @@ curl -X POST http://127.0.0.1:2000/eve/v1/console \
 
 ## Deploy to Vercel
 
-Both apps are separate projects, deployed from the repository root so the pnpm
+Both apps are separate projects, deployed from the repository root so the Bun
 workspace (and `packages/ranker`) is available to the build. Each project's Root
-Directory is set to its app, and Vercel installs the workspace from the lockfile:
+Directory is set to its app, and Vercel installs the workspace with
+`bun install --frozen-lockfile` from `bun.lock`:
 
 ```bash
 vercel deploy --prod --project restapronto-web   --scope <team>
 vercel deploy --prod --project restapronto-agent --scope <team>
 ```
 
-- **`apps/web`** — plain Next.js. `vercel.json` sets the framework. Env:
+- **`apps/web`** — plain Next.js. `vercel.json` sets the framework, pins
+  `"bunVersion": "1.4.x"` (Vercel only accepts `1.4.x` or `1.x`, and `1.x` still
+  means Bun 1.3.14 — this repo matches the 1.4 line it is developed on), and uses
+  Bun for install and build. Env:
   `AGENT_BASE_URL`, `AGENT_INTERNAL_URL` (the agent's deployment URL),
   `NEXT_PUBLIC_BOT_NUMBER`. Varlock freezes the resolved env into the build on
   Vercel, so the project also needs `_VARLOCK_ENV_KEY` (generate one with
@@ -312,10 +326,19 @@ their error id; a model-written apology still goes through.
 
 ## What is verified, and what is not
 
-**Verified on this machine (Dec 9, 2026):**
+**Verified on this machine (Dec 11, 2026 — all Bun):**
 
-- `corepack pnpm typecheck` and `corepack pnpm test`: see the PR for the exact
-  output (ranker 78 tests, agent 11 tests).
+- `bun install --frozen-lockfile` — no changes, `bun.lock` is current.
+- `bun run typecheck`, `bun run test` (Vitest under Bun: ranker 78 tests, agent
+  16 tests), `bun run build` (Next said `✨ loaded by varlock ✨`, `eve build`
+  wrote `.output`), `bun run --filter web lint`, `bun run env:check`, and
+  `bun apps/agent/scripts/prove-eve.ts` (9 checkpoints, SIGKILL restart
+  included).
+- `rg 'from ["']node:'` over `apps packages scripts` returns nothing.
+
+**Verified earlier (Dec 9, 2026, when the repo still ran on pnpm and Node):**
+
+- `typecheck` and `test` (ranker 78 tests, agent 11 tests at the time).
 - **Live data:** a 3-person round from three Playwright geolocations produced
   **40 candidates from 419 OSM places, 11 scraped menus, ORS travel times**, and
   an S/A/B board (`Zaytinya` S, `STK Steakhouse` A, two `Busboys and Poets`

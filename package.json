@@ -1,25 +1,36 @@
 {
   "name": "restapronto-poc",
   "private": true,
-  "packageManager": "pnpm@10.33.4",
+  "packageManager": "bun@1.4.2",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "engines": {
-    "node": ">=24"
+    "node": ">=24",
+    "bun": ">=1.4.2"
   },
   "scripts": {
-    "build:ranker": "pnpm --filter @rp/ranker build",
-    "rank": "pnpm --filter @rp/ranker rank",
-    "test": "pnpm build:ranker && pnpm -r test",
-    "typecheck": "pnpm build:ranker && pnpm -r typecheck && pnpm typecheck:scripts",
+    "build:ranker": "bun run --filter @rp/ranker build",
+    "rank": "bun run --filter @rp/ranker rank",
+    "test": "bun run build:ranker && bun run --filter '*' test",
+    "typecheck": "bun run build:ranker && bun run --filter '*' typecheck && bun run typecheck:scripts",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json",
-    "build": "pnpm build:ranker && pnpm --filter web build && pnpm --filter @rp/agent build",
+    "build": "bun run build:ranker && bun run --filter web build && bun run --filter @rp/agent build",
     "env:check": "varlock load --path apps/web && varlock load --path apps/agent",
-    "prove:eve": "pnpm --filter @rp/agent prove:eve",
-    "prove:deadline": "pnpm --filter @rp/agent prove:deadline",
-    "e2e:form": "pnpm --filter web e2e:form",
+    "prove:eve": "bun run --filter @rp/agent prove:eve",
+    "prove:deadline": "bun run --filter @rp/agent prove:deadline",
+    "e2e:form": "bun run --filter web e2e:form",
     "screenshots": "bun apps/web/scripts/screenshots.ts",
     "e2e:live": "bun apps/web/scripts/demo-e2e.ts",
     "proxy": "bun scripts/public-proxy.ts"
   },
+  "overrides": {
+    "@next/env": "npm:@varlock/nextjs-integration@^2.0.1"
+  },
+  "trustedDependencies": [
+    "esbuild"
+  ],
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "typescript": "^5.9.3",
