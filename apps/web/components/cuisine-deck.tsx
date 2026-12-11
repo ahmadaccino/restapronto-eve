@@ -21,6 +21,9 @@ const toneClass: Record<Tone, string> = {
   warm: "theme-warm",
 };
 
+/** Drag distance that commits a verdict instead of snapping back. */
+const COMMIT_DISTANCE = 110;
+
 /**
  * One card at a time, three verdicts.
  *
@@ -39,11 +42,6 @@ export function CuisineDeck({
   onVerdict: (cuisine: string, verdict: Verdict) => void;
 }) {
   const [index, setIndex] = useState(0);
-  const [direction, setDirection] = useState(0);
-  const x = useMotionValue(0);
-  const rotate = useTransform(x, [-220, 0, 220], [-10, 0, 10]);
-  const loveOpacity = useTransform(x, [30, 140], [0, 1]);
-  const nopeOpacity = useTransform(x, [-140, -30], [1, 0]);
 
   const answered = useMemo(
     () => cuisines.filter((cuisine) => verdicts[cuisine.id] !== undefined).length,
@@ -56,8 +54,6 @@ export function CuisineDeck({
   function commit(verdict: Verdict) {
     if (!card) return;
     onVerdict(card.id, verdict);
-    setDirection(verdict === "nope" ? -1 : 1);
-    x.set(0);
     setIndex((current) => current + 1);
   }
 
@@ -82,10 +78,7 @@ export function CuisineDeck({
         </p>
         <button
           type="button"
-          onClick={() => {
-            setIndex(0);
-            x.set(0);
-          }}
+          onClick={() => setIndex(0)}
           className="mt-u-20 flex h-[2.75rem] items-center rounded-pill border border-black bg-transparent px-[20px] fs-15 font-semibold transition-transform duration-150 ease-out select-none active:scale-[0.97]"
         >
           Review the deck
@@ -104,57 +97,8 @@ export function CuisineDeck({
       </div>
 
       <div className="relative h-[19rem] mobile:h-[17.5rem]" data-testid="cuisine-deck">
-        <AnimatePresence initial={false} custom={direction} mode="popLayout">
-          <motion.div
-            key={card.id}
-            custom={direction}
-            drag="x"
-            dragConstraints={{ left: 0, right: 0 }}
-            dragElastic={0.5}
-            style={{ x, rotate }}
-            initial={{ scale: 0.94, opacity: 0, y: 12 }}
-            animate={{ scale: 1, opacity: 1, y: 0 }}
-            /*
-             * The exit cannot animate `x`: it is one motion value shared by
-             * every card, so flying the old card out would drag the next one
-             * off-centre with it. It settles in place instead, and `x` is
-             * already back at 0 for the card that follows.
-             */
-            exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2, ease: "easeOut" } }}
-            transition={{ type: "spring", stiffness: 260, damping: 24 }}
-            onDragEnd={(_, info) => {
-              if (info.offset.x > 110) commit("love");
-              else if (info.offset.x < -110) commit("nope");
-            }}
-            className={cn(
-              "absolute inset-0 flex cursor-grab flex-col justify-between overflow-hidden rounded-[32px] p-u-32 active:cursor-grabbing mobile:rounded-[28px] mobile:p-u-24",
-              "shadow-[0_30px_60px_-32px_rgb(0_0_0/0.45)]",
-              toneClass[card.tone],
-            )}
-          >
-            <motion.span
-              style={{ opacity: loveOpacity }}
-              className="absolute top-[18px] left-[18px] rotate-[-7deg] rounded-[12px] border-[3px] border-current px-[10px] py-[4px] fs-24 leading-none font-semibold tracking-[0.08em] uppercase"
-            >
-              love
-            </motion.span>
-            <motion.span
-              style={{ opacity: nopeOpacity }}
-              className="absolute top-[18px] right-[18px] rotate-[7deg] rounded-[12px] border-[3px] border-current px-[10px] py-[4px] fs-24 leading-none font-semibold tracking-[0.08em] uppercase"
-            >
-              nope
-            </motion.span>
-
-            <span className="text-[64px] leading-none drop-shadow-sm mobile:text-[56px]">{card.emoji}</span>
-            <div>
-              <p className="fs-44 leading-none font-semibold tracking-title mobile:fs-32">
-                {card.label}
-              </p>
-              <p className="mt-u-12 fs-15 text-(color:--sk-muted)">
-                Drag right for love, left for nope.
-              </p>
-            </div>
-          </motion.div>
+        <AnimatePresence initial={false} mode="popLayout">
+          <DeckCard key={card.id} card={card} onCommit={commit} />
         </AnimatePresence>
       </div>
 
@@ -188,5 +132,93 @@ export function CuisineDeck({
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * A single card, and the only thing that may ever move it.
+ *
+ * The drag offset lives here, in a motion value created per card, instead of in
+ * the deck. That used to be one value shared by every card in the deck, and it
+ * is what put cards on the right edge of an iPhone screen: motion starts the
+ * release spring on the offset *before* it calls `onDragEnd`, and `set(0)` does
+ * not stop a running animation, so the leftover momentum kept writing into the
+ * same value that positioned the card that had just mounted. On Safari the
+ * frame between release and `onDragEnd` is long enough to see it.
+ *
+ * Now nothing is shared, `dragMomentum` is off so a released card never travels
+ * on its own, and a card starts at `x = 0` because it is created at `x = 0`.
+ */
+function DeckCard({
+  card,
+  onCommit,
+}: {
+  card: CuisineCard;
+  onCommit: (verdict: Verdict) => void;
+}) {
+  const x = useMotionValue(0);
+  const rotate = useTransform(x, [-220, 0, 220], [-10, 0, 10]);
+  const loveOpacity = useTransform(x, [30, 140], [0, 1]);
+  const nopeOpacity = useTransform(x, [-140, -30], [1, 0]);
+
+  function settle(verdict: Verdict) {
+    /*
+     * Stop the release spring before handing the card over: the card is
+     * leaving, and a running animation would otherwise keep writing offsets
+     * into a value nothing is watching any more.
+     */
+    x.stop();
+    x.set(0);
+    onCommit(verdict);
+  }
+
+  return (
+    <motion.div
+      data-card={card.id}
+      drag="x"
+      dragConstraints={{ left: 0, right: 0 }}
+      dragElastic={0.5}
+      /* A released card springs back to centre; it never coasts. */
+      dragMomentum={false}
+      style={{ x, rotate }}
+      initial={{ scale: 0.94, opacity: 0, y: 12 }}
+      animate={{ scale: 1, opacity: 1, y: 0 }}
+      /*
+       * The exit cannot animate `x`: that would leave the card parked off to
+       * the side for the length of the fade. It settles in place instead.
+       */
+      exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2, ease: "easeOut" } }}
+      transition={{ type: "spring", stiffness: 260, damping: 24 }}
+      onDragEnd={(_, info) => {
+        if (info.offset.x > COMMIT_DISTANCE) settle("love");
+        else if (info.offset.x < -COMMIT_DISTANCE) settle("nope");
+      }}
+      className={cn(
+        "absolute inset-0 flex cursor-grab flex-col justify-between overflow-hidden rounded-[32px] p-u-32 active:cursor-grabbing mobile:rounded-[28px] mobile:p-u-24",
+        "shadow-[0_30px_60px_-32px_rgb(0_0_0/0.45)]",
+        toneClass[card.tone],
+      )}
+    >
+      <motion.span
+        style={{ opacity: loveOpacity }}
+        className="absolute top-[18px] left-[18px] rotate-[-7deg] rounded-[12px] border-[3px] border-current px-[10px] py-[4px] fs-24 leading-none font-semibold tracking-[0.08em] uppercase"
+      >
+        love
+      </motion.span>
+      <motion.span
+        style={{ opacity: nopeOpacity }}
+        className="absolute top-[18px] right-[18px] rotate-[7deg] rounded-[12px] border-[3px] border-current px-[10px] py-[4px] fs-24 leading-none font-semibold tracking-[0.08em] uppercase"
+      >
+        nope
+      </motion.span>
+
+      <span className="text-[64px] leading-none drop-shadow-sm mobile:text-[56px]">{card.emoji}</span>
+      <div>
+        <p className="fs-44 leading-none font-semibold tracking-title mobile:fs-32">{card.label}</p>
+        <p className="mt-u-12 fs-15 text-(color:--sk-muted)">
+          Drag right for love, left for nope.
+        </p>
+      </div>
+    </motion.div>
   );
 }
