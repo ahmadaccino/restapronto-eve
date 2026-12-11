@@ -1,47 +1,66 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "@fontsource-variable/outfit";
+
+/* ------------------------------------------------------------------ */
+/* Variants                                                            */
+/* ------------------------------------------------------------------ */
 
 @custom-variant dark (&:is(.dark *));
 
+/* The layout has a single breakpoint. */
+@custom-variant mobile (@media (max-width: 750px));
+
+/*
+ * "shim" = the viewport is wide enough that the phone stage is sized from
+ * the width (vw). "noshim" = tall/narrow viewport, phone is sized from the
+ * height (vh). The class is set on <html> by the scroll engine.
+ */
+/* A desktop window too short for the title and a full-size phone. */
+@custom-variant short (@media (max-height: 840px) and (min-width: 751px));
+
+@custom-variant shim (&:where(.shim-not-null *));
+@custom-variant noshim (&:where(.shim-null *));
+
+/* ------------------------------------------------------------------ */
+/* Theme                                                               */
+/* ------------------------------------------------------------------ */
+
 @theme inline {
+  --font-sans: "Outfit Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+
   --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Surfaces specific to this site */
+  --color-ink: var(--ink);
+  --color-ghost: var(--ghost);
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-soft: var(--brand-soft);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-geist-sans);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
+  --color-accent-soft: var(--accent-soft);
+  --color-tint: var(--tint);
+
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -49,93 +68,589 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-pill: var(--pill-radius);
+
+  --shadow-pill: var(--pill-shadow);
+
+  --tracking-display: -0.0575em;
+  --tracking-title: -0.0475em;
+  --tracking-hero: var(--hero-tracking);
+  --tracking-pill: -0.0175em;
+
+  --ease-out-cubic: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  /* For things that move or morph while they stay on screen. */
+  --ease-in-out-quart: cubic-bezier(0.77, 0, 0.175, 1);
+  /* The iOS sheet curve. */
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  /*
+   * The page is a centred column, never wider than this. The column is a
+   * size container (`Page`), and everything in it is measured in `cqw`: it
+   * scales with the viewport up to this width and then stops growing.
+   */
+  --page-max: 1280px;
+
+  /*
+   * Fluid unit. 1u is one design pixel: the desktop artboard is 1440 wide,
+   * the mobile artboard is 390 wide. Every `*-u-*` utility multiplies by it,
+   * so `pt-u-160 mobile:pt-u-40` reads as "160px on the 1440 artboard,
+   * 40px on the 390 artboard" and scales with the page column.
+   */
+  --u: calc(100cqw / 1440);
+
+  /* Fixed-px layout tokens (these do not scale) */
+  /* The space at the sides of the nav, cards and panels. It matches the
+     space above the nav button, so the page is framed evenly. */
+  --gutter: 24px;
+  --pill-radius: 52px;
+  --pill-shadow: 0 8px 30px 0 rgb(0 0 0 / 0.06);
+  --hero-tracking: -0.0575em;
+
+  /* shadcn tokens */
+  --background: #fff;
+  --foreground: #000;
+  --card: #fff;
+  --card-foreground: #000;
+  --popover: #fff;
+  --popover-foreground: #000;
+  --primary: #f9651b;
+  --primary-foreground: #fff;
+  --secondary: #f0f0f0;
+  --secondary-foreground: #000;
+  --muted: rgb(0 0 0 / 0.06);
+  --muted-foreground: rgb(0 0 0 / 0.44);
+  --accent: #de1f9c;
+  --accent-foreground: #fff;
+  --accent-soft: #f562c0;
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.75rem;
-  /* Restapronto brand: a fresh delivery-app green on a plain white page. */
-  --brand: oklch(0.72 0.19 149);
-  --brand-foreground: oklch(0.16 0.02 150);
-  --brand-soft: oklch(0.96 0.04 150);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --border: #e0e0e0;
+  --input: #e0e0e0;
+  --ring: rgb(249 101 27 / 0.6);
+  --radius: 0.625rem;
+
+  /*
+   * What text, sketches and bars are drawn with. A themed band (see below)
+   * swaps these, so the same drawing works on white, black or peach.
+   */
+  --sk-bg: #fff;
+  --sk-ink: #000;
+  --sk-muted: rgb(0 0 0 / 0.5);
+  --sk-soft: #efefef;
+  --sk-line: #e2e2e2;
+  --sk-paper: #fff;
+
+  /* Site tokens */
+  --ink: #000;
+  --ghost: #f0f0f0;
+
+  /* The old app's `brand` names, kept as aliases of the new palette. */
+  --brand: var(--primary);
+  --brand-foreground: var(--primary-foreground);
+  --brand-soft: #ffe3cc;
+
+  /* The soft wash used behind chosen cards in the form and board. */
+  --tint: #fff4ec;
+
+  /* Gradients */
+  --gradient-accent: linear-gradient(
+    243.63deg,
+    var(--accent-soft) 16.96%,
+    var(--accent) 60.78%
+  );
+  --gradient-word-1: linear-gradient(166.14deg, #ffe3cc 0, #ffd8bc 100%);
+  --gradient-word-2: linear-gradient(166.14deg, #fff2e8 0, #ffc9a6 100%);
+  --gradient-word-3: linear-gradient(166.14deg, #ff9a52 0, #ee6fb6 100%);
+  /* Soft colour wash pinned to the bottom of the hero card */
+  --gradient-hero-mesh:
+    radial-gradient(58% 34% at 62% 44%, #fff 0, rgb(255 255 255 / 0) 100%),
+    radial-gradient(70% 52% at 8% 92%, rgb(255 138 61 / 1) 0, rgb(255 138 61 / 0) 78%),
+    radial-gradient(52% 46% at 102% 100%, rgb(222 31 156 / 0.95) 0, rgb(222 31 156 / 0) 76%),
+    radial-gradient(66% 46% at 36% 70%, rgb(255 196 140 / 0.95) 0, rgb(255 196 140 / 0) 76%),
+    radial-gradient(40% 40% at 100% 62%, rgb(250 178 214 / 0.9) 0, rgb(250 178 214 / 0) 78%);
+  /* Glow behind the hero phone */
+  --gradient-hero-aura:
+    radial-gradient(at 70% 35%, rgb(255 200 150 / 0.75) 0, rgb(255 200 150 / 0) 18%),
+    radial-gradient(at 40% 75%, rgb(222 31 156 / 0.45) 0, rgb(222 31 156 / 0) 28%),
+    radial-gradient(at 34% 25%, rgb(255 200 150 / 0.75) 0, rgb(255 200 150 / 0) 22%),
+    radial-gradient(at 60% 64%, rgb(255 176 208 / 0.75) 0, rgb(255 176 208 / 0) 36%),
+    radial-gradient(at 46% 53%, rgb(255 122 40 / 0.7) 0, rgb(255 200 150 / 0) 53%);
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+@media (max-width: 750px) {
+  :root {
+    --u: calc(100cqw / 390);
+    --gutter: 12px;
+    --pill-radius: 40px;
+    --pill-shadow: 0 3px 14px 0 rgb(0 0 0 / 0.06);
+    --hero-tracking: -0.0375em;
+  }
 }
+
+/* ------------------------------------------------------------------ */
+/* Fluid utilities (see --u above)                                     */
+/* ------------------------------------------------------------------ */
+
+@utility fs-* {
+  font-size: calc(var(--u) * --value(number));
+}
+@utility lh-* {
+  line-height: calc(var(--u) * --value(number));
+}
+@utility p-u-* {
+  padding: calc(var(--u) * --value(number));
+}
+@utility px-u-* {
+  padding-inline: calc(var(--u) * --value(number));
+}
+@utility py-u-* {
+  padding-block: calc(var(--u) * --value(number));
+}
+@utility pt-u-* {
+  padding-top: calc(var(--u) * --value(number));
+}
+@utility pr-u-* {
+  padding-right: calc(var(--u) * --value(number));
+}
+@utility pb-u-* {
+  padding-bottom: calc(var(--u) * --value(number));
+}
+@utility pl-u-* {
+  padding-left: calc(var(--u) * --value(number));
+}
+@utility mx-u-* {
+  margin-inline: calc(var(--u) * --value(number));
+}
+@utility my-u-* {
+  margin-block: calc(var(--u) * --value(number));
+}
+@utility gap-u-* {
+  gap: calc(var(--u) * --value(number));
+}
+@utility gap-x-u-* {
+  column-gap: calc(var(--u) * --value(number));
+}
+@utility gap-y-u-* {
+  row-gap: calc(var(--u) * --value(number));
+}
+@utility mt-u-* {
+  margin-top: calc(var(--u) * --value(number));
+}
+@utility mr-u-* {
+  margin-right: calc(var(--u) * --value(number));
+}
+@utility mb-u-* {
+  margin-bottom: calc(var(--u) * --value(number));
+}
+@utility ml-u-* {
+  margin-left: calc(var(--u) * --value(number));
+}
+@utility -mt-u-* {
+  margin-top: calc(var(--u) * --value(number) * -1);
+}
+@utility -mr-u-* {
+  margin-right: calc(var(--u) * --value(number) * -1);
+}
+@utility -mb-u-* {
+  margin-bottom: calc(var(--u) * --value(number) * -1);
+}
+@utility -ml-u-* {
+  margin-left: calc(var(--u) * --value(number) * -1);
+}
+@utility w-u-* {
+  width: calc(var(--u) * --value(number));
+}
+@utility h-u-* {
+  height: calc(var(--u) * --value(number));
+}
+@utility size-u-* {
+  width: calc(var(--u) * --value(number));
+  height: calc(var(--u) * --value(number));
+}
+@utility top-u-* {
+  top: calc(var(--u) * --value(number));
+}
+@utility right-u-* {
+  right: calc(var(--u) * --value(number));
+}
+@utility bottom-u-* {
+  bottom: calc(var(--u) * --value(number));
+}
+@utility left-u-* {
+  left: calc(var(--u) * --value(number));
+}
+@utility -top-u-* {
+  top: calc(var(--u) * --value(number) * -1);
+}
+@utility -right-u-* {
+  right: calc(var(--u) * --value(number) * -1);
+}
+@utility -left-u-* {
+  left: calc(var(--u) * --value(number) * -1);
+}
+@utility rounded-u-* {
+  border-radius: calc(var(--u) * --value(number));
+}
+
+/* Text filled with a gradient. Pair with a `bg-(image:--gradient-*)`. */
+@utility text-gradient {
+  background-size: 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* ------------------------------------------------------------------ */
+/* Base                                                                */
+/* ------------------------------------------------------------------ */
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground antialiased;
-  }
-  ::selection {
-    background: var(--brand-soft);
-    color: var(--brand-foreground);
-  }
+
   html {
     @apply font-sans;
+    /* Bands and panels are sized in vw, which includes any classic scrollbar. */
+    overflow-x: clip;
+    cursor: default;
+    -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* No double-tap zoom on controls, so a tap fires straight away. */
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  ::-webkit-scrollbar {
+    display: none;
+  }
+
+  ::selection {
+    background: #ffe3cc;
+    color: #000;
+  }
+}
+
+/*
+ * Dark mode is not used by any route today; the tokens are here so the
+ * shadcn primitives keep working if a `.dark` subtree ever appears.
+ */
+.dark {
+  --background: #0b0b0b;
+  --foreground: #fff;
+  --card: #1a1a1a;
+  --card-foreground: #fff;
+  --popover: #1a1a1a;
+  --popover-foreground: #fff;
+  --primary: #f9651b;
+  --primary-foreground: #fff;
+  --secondary: #272727;
+  --secondary-foreground: #fff;
+  --muted: rgb(255 255 255 / 0.08);
+  --muted-foreground: rgb(255 255 255 / 0.55);
+  --accent: #f562c0;
+  --accent-foreground: #fff;
+  --border: #3d3d3d;
+  --input: #3d3d3d;
+  --ring: rgb(249 101 27 / 0.6);
+  --ink: #fff;
+  --ghost: #272727;
+  --tint: #2a1a11;
+}
+
+/* ------------------------------------------------------------------ */
+/* Themes: a band's colours, and the colours of what is drawn on it    */
+/* ------------------------------------------------------------------ */
+
+@layer components {
+  .theme-light,
+  .theme-dark,
+  .theme-warm,
+  .theme-hot {
+    background-color: var(--sk-bg);
+    color: var(--sk-ink);
+  }
+
+  .theme-light {
+    --sk-bg: #fff;
+    --sk-ink: #000;
+    --sk-muted: rgb(0 0 0 / 0.5);
+    --sk-soft: #efefef;
+    --sk-line: #e2e2e2;
+    --sk-paper: #fff;
+  }
+
+  .theme-dark {
+    --sk-bg: #0b0b0b;
+    --sk-ink: #fff;
+    --sk-muted: rgb(255 255 255 / 0.55);
+    --sk-soft: #272727;
+    --sk-line: #3d3d3d;
+    --sk-paper: #1a1a1a;
+  }
+
+  .theme-warm {
+    --sk-bg: #ffe3cc;
+    --sk-ink: #000;
+    --sk-muted: rgb(70 32 8 / 0.62);
+    --sk-soft: #fff;
+    --sk-line: #f0c4a4;
+    --sk-paper: #fff;
+  }
+
+  .theme-hot {
+    --sk-bg: var(--primary);
+    --sk-ink: #fff;
+    --sk-muted: rgb(255 255 255 / 0.78);
+    --sk-soft: rgb(255 255 255 / 0.2);
+    --sk-line: rgb(255 255 255 / 0.32);
+    --sk-paper: #fff;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Mock app screens                                                    */
+/* ------------------------------------------------------------------ */
+
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    translate: 0 0;
+  }
+  30% {
+    opacity: 1;
+    translate: 0 -18%;
+  }
+}
+
+/*
+ * The hero's entrance on first paint: the title comes into focus as it
+ * rises, the phone rises into place, and the glow opens up behind it.
+ */
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: translateY(40%);
+  }
+}
+
+@keyframes hero-phone {
+  from {
+    opacity: 0;
+    transform: translateY(4cqw) scale(0.96);
+  }
+}
+
+@keyframes hero-aura {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+/*
+ * Reveals (ui/reveal.tsx): entrances that play once, when a group scrolls
+ * into view. A part stays hidden while its group is unrevealed, then plays
+ * from its hidden state at its own delay. `.reveals` is set on <html> by the
+ * script in the layout, so nothing is hidden if that never runs.
+ */
+.reveals [data-revealed="false"] [data-reveal],
+.reveals [data-reveal][data-revealed="false"] {
+  opacity: 0;
+}
+
+[data-revealed="true"] [data-reveal],
+[data-reveal][data-revealed="true"] {
+  animation: reveal-rise 900ms var(--ease-out-expo) backwards;
+  animation-delay: calc(var(--reveal-base, 0ms) + var(--reveal-at, 0ms));
+}
+
+[data-revealed="true"] [data-reveal="loom"] {
+  animation-name: reveal-loom;
+  animation-duration: 1100ms;
+}
+
+[data-revealed="true"] [data-reveal="pop"],
+[data-reveal="pop"][data-revealed="true"] {
+  animation-name: reveal-pop;
+}
+
+[data-revealed="true"] [data-reveal="send"] {
+  animation-name: reveal-send;
+  animation-duration: 600ms;
+  transform-origin: bottom right;
+}
+
+[data-revealed="true"] [data-reveal="roll"] {
+  animation-name: reveal-roll;
+}
+
+/* Small moves, so an entrance reads as settling in and not as a show. */
+@keyframes reveal-rise {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(0.35em);
+  }
+}
+
+@keyframes reveal-loom {
+  from {
+    opacity: 0;
+    filter: blur(12px);
+    transform: scale(1.06);
+  }
+}
+
+@keyframes reveal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.97);
+  }
+}
+
+@keyframes reveal-send {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes reveal-roll {
+  from {
+    transform: translateY(110%);
+  }
+}
+
+/*
+ * Sketches: the flat SVG drawings (ui/sketch.tsx). Every part plays once,
+ * at its own delay, and holds; the component remounts the moving parts to
+ * run the story again. All of it is transform, opacity and stroke offset.
+ */
+@keyframes sketch-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes sketch-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* For a stroke with `pathLength="1"` and a dash array of 1. */
+@keyframes sketch-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes sketch-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sketch-hide {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sketch-ripple {
+  from {
+    opacity: 0.3;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+/* A message landing after its typing dots: out of the tail corner. */
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+/* The typing bubble: pops in, holds while the dots run, fades out. */
+@keyframes typing-bubble {
+  0% {
+    opacity: 0;
+    scale: 0.6;
+  }
+  18%,
+  86% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion: keep the fades, drop the movement and the loops     */
+/* ------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  /* Reveals only fade, and a group appears together. */
+  [data-revealed="true"] [data-reveal],
+  [data-reveal][data-revealed="true"] {
+    animation-name: reveal-fade;
+    animation-duration: 500ms;
+    animation-delay: 0ms;
+  }
+
+  @keyframes reveal-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes hero-rise {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes hero-phone {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes hero-aura {
+    from {
+      opacity: 0;
+    }
   }
 }

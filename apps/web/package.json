@@ -13,6 +13,7 @@
     "e2e:form": "bun scripts/e2e-form.ts"
   },
   "dependencies": {
+    "@fontsource-variable/outfit": "^5.3.1",
     "@varlock/nextjs-integration": "^2.0.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

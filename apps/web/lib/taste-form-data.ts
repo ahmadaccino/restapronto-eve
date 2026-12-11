@@ -1,13 +1,19 @@
-/** Cuisines shown in the swipe deck. Order is deliberate: city staples first. */
+/**
+ * Cuisines shown in the swipe deck. Order is deliberate: city staples first,
+ * and the tone cycles through the three band themes so the deck alternates
+ * light, dark and warm like the rest of the product.
+ */
+export type Tone = "dark" | "hot" | "warm";
+
 export const CUISINES = [
-  { id: "sushi", label: "Sushi", emoji: "🍣", gradient: "from-zinc-900 to-zinc-700" },
-  { id: "mexican", label: "Mexican", emoji: "🌮", gradient: "from-zinc-800 to-amber-700" },
-  { id: "thai", label: "Thai", emoji: "🍜", gradient: "from-zinc-900 to-rose-800" },
-  { id: "ethiopian", label: "Ethiopian", emoji: "🍲", gradient: "from-zinc-900 to-emerald-800" },
-  { id: "middle eastern", label: "Middle Eastern", emoji: "🥙", gradient: "from-zinc-900 to-orange-800" },
-  { id: "italian", label: "Italian", emoji: "🍝", gradient: "from-zinc-900 to-red-800" },
-  { id: "indian", label: "Indian", emoji: "🍛", gradient: "from-zinc-900 to-yellow-700" },
-  { id: "american", label: "American", emoji: "🍔", gradient: "from-zinc-900 to-stone-600" },
+  { id: "sushi", label: "Sushi", emoji: "🍣", tone: "dark" },
+  { id: "mexican", label: "Mexican", emoji: "🌮", tone: "hot" },
+  { id: "thai", label: "Thai", emoji: "🍜", tone: "warm" },
+  { id: "ethiopian", label: "Ethiopian", emoji: "🍲", tone: "dark" },
+  { id: "middle eastern", label: "Middle Eastern", emoji: "🥙", tone: "hot" },
+  { id: "italian", label: "Italian", emoji: "🍝", tone: "warm" },
+  { id: "indian", label: "Indian", emoji: "🍛", tone: "dark" },
+  { id: "american", label: "American", emoji: "🍔", tone: "hot" },
 ] as const;
 
 export const DIETS = [
