@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "bun run --bun next dev --port 3100",
+    "prebuild": "bun run --filter @rp/ranker build",
     "build": "bun run --bun next build",
     "start": "bun run --bun next start --port 3100",
     "lint": "eslint",
