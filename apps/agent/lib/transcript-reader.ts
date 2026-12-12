@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { env } from "./env.js";
 
 export interface TranscriptLine {
@@ -12,11 +13,16 @@ export interface TranscriptLine {
 export async function readTranscript(): Promise<TranscriptLine[]> {
   const dir = env.RP_STATE_DIR;
   if (!dir) return [];
-  // A BunFile is a lazy Blob, so existence and contents are both awaited.
-  const file = Bun.file(`${dir}/transcript.jsonl`);
-  if (!(await file.exists())) return [];
+  let text: string;
+  try {
+    text = await readFile(`${dir}/transcript.jsonl`, "utf8");
+  } catch {
+    // No transcript yet, or none readable on this host (e.g. a read-only
+    // deployment filesystem). An empty transcript is the honest answer.
+    return [];
+  }
   const byId = new Map<string, TranscriptLine>();
-  for (const line of (await file.text()).split("\n")) {
+  for (const line of text.split("\n")) {
     if (line.trim().length === 0) continue;
     try {
       const parsed = JSON.parse(line) as TranscriptLine;

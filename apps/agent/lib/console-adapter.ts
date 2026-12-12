@@ -1,3 +1,4 @@
+import { appendFile, mkdir } from "node:fs/promises";
 import type {
   Adapter,
   AdapterPostableMessage,
@@ -45,10 +46,15 @@ export function createConsoleAdapter(options: { userName?: string } = {}) {
     const dir = env.RP_STATE_DIR;
     if (!dir) return;
     const path = `${dir}/transcript.jsonl`;
-    // Append, not overwrite: the log is what a restart reads back. Bun has no
-    // sync append, and Bun.file().writer() truncates, so shell `>>` it is.
-    await Bun.$`mkdir -p ${dir}`.quiet();
-    await Bun.$`printf %s ${`${JSON.stringify(message)}\n`} >> ${path}`.quiet();
+    // Append, not overwrite: the log is what a restart reads back. `appendFile`
+    // works under Node and Bun, and a write failure must never take down a post.
+    try {
+      await mkdir(dir, { recursive: true });
+      await appendFile(path, `${JSON.stringify(message)}\n`);
+    } catch {
+      // The transcript is a local debugging aid; a read-only or missing
+      // directory must not break a message that the Chat SDK already accepted.
+    }
   };
 
   const toText = (message: AdapterPostableMessage): string => {

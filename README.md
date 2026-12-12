@@ -195,19 +195,24 @@ bun scripts/public-proxy.ts           # :8080, one origin for both
 cloudflared tunnel --url http://127.0.0.1:8080
 ```
 
-Bun is the only package manager and the only runtime here: `bun.lock` is the
+Bun is the package manager and the local script runtime: `bun.lock` is the
 lockfile, the workspace is declared in the root `package.json`, and every script
-(including the apps, eve's CLI and Next.js) runs on Bun. Authored code uses Bun
-and Web APIs instead of `node:*` — `Bun.file`/`Bun.write`/`Bun.$` for the
-filesystem, `Bun.CryptoHasher` and `crypto.randomUUID()` for hashing and ids,
-`Bun.spawn` for processes, `Bun.serve`/`fetch` for HTTP. `rg "from \"node:"` over
-`apps packages scripts` is empty.
+(including the apps, eve's CLI and Next.js) runs on Bun.
 
-Tests stay on Vitest (the user prefers it over `bun test`), but run it under Bun
-with `bun --bun x vitest run`, which is what makes the `Bun` global available to
-the suites. `packages/ranker` and `apps/agent` each carry a `vitest.config.ts`
-that inlines `zod`, so Vite's ESM transform handles it rather than Bun's
-CJS/ESM interop.
+The deployed agent is the exception: Vercel runs it on **Node.js** (`nodejs24.x`).
+Bun's own Vercel runtime cannot write its startup files on a read-only
+`/var/task`, so `apps/agent/package.json` pins `engines.node` and its build runs
+the eve CLI on `node`; Nitro then emits the Node function runtime. Runtime code
+that the function imports is therefore runtime-agnostic — `node:fs/promises`,
+`node:crypto`, `node:os`, `node:path` — and file caches fall back to `os.tmpdir()`
+when `VERCEL` is set, because only `/tmp` is writable there. Bun-only APIs stay in
+local scripts (`Bun.$`, `Bun.serve`, `Bun.spawn`, `Bun.sleep`).
+
+Tests stay on Vitest (the user prefers it over `bun test`) and run under Bun with
+`bun --bun x vitest run`; the suites use Bun globals themselves, but the source
+they import does not need them. `packages/ranker` and `apps/agent` each carry a
+`vitest.config.ts` that inlines `zod`, so Vite's ESM transform handles it rather
+than Bun's CJS/ESM interop.
 
 Then register the webhook (the URL is the tunnel plus `/eve/v1/sendblue`):
 

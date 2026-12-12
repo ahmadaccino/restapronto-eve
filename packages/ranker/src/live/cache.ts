@@ -7,16 +7,28 @@
  * deliberately dumb: one JSON file per entry, written atomically, never throws.
  * A cache miss is always safe — the caller just pays for the call again.
  *
- * Bun has no synchronous file read (a `BunFile` is a lazily-loaded `Blob`), so
- * reads and writes are promise-based here; every caller is already async.
+ * Runtime-agnostic on purpose: the agent runs on Vercel's Node.js function
+ * runtime, so this uses `node:fs/promises` and `node:crypto` rather than Bun's
+ * file globals. It works the same under Bun locally. On Vercel the deployment
+ * filesystem is read-only, so the default directory is the one writable path,
+ * `os.tmpdir()`; locally it stays `.eve/cache` next to the state.
  */
 
+import { createHash } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+
 export function cacheDir(): string {
-  return Bun.env.RP_CACHE_DIR ?? `${process.cwd()}/.eve/cache`;
+  const configured = process.env.RP_CACHE_DIR;
+  if (configured) return configured;
+  // A serverless function's only writable path is /tmp; the repo checkout is
+  // mounted read-only at /var/task.
+  if (process.env.VERCEL) return `${tmpdir()}/rp-cache`;
+  return `${process.cwd()}/.eve/cache`;
 }
 
 export function cacheKey(parts: unknown): string {
-  return new Bun.CryptoHasher("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 40);
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 40);
 }
 
 interface CacheEntry<T> {
@@ -32,9 +44,8 @@ function dirFor(namespace: string): string {
 
 export async function readCache<T>(namespace: string, key: string): Promise<T | undefined> {
   try {
-    const file = Bun.file(`${dirFor(namespace)}/${key}.json`);
-    if (!(await file.exists())) return undefined;
-    const entry = (await file.json()) as CacheEntry<T>;
+    const text = await readFile(`${dirFor(namespace)}/${key}.json`, "utf8");
+    const entry = JSON.parse(text) as CacheEntry<T>;
     if (typeof entry.expiresAt !== "number" || entry.expiresAt <= Date.now()) return undefined;
     return entry.value;
   } catch {
@@ -55,11 +66,13 @@ export async function writeCache<T>(
       expiresAt: Date.now() + ttlMs,
       value,
     };
-    // Bun.write creates the parent directory; the temp file plus `mv` keeps a
-    // concurrent reader from seeing a half-written entry.
+    // The temp file plus `rename` keeps a concurrent reader from seeing a
+    // half-written entry. `mkdir` is recursive so the first write creates the
+    // namespace; a read-only filesystem still lands in the catch below.
+    await mkdir(dirFor(namespace), { recursive: true });
     const temp = `${path}.${process.pid}.tmp`;
-    await Bun.write(temp, JSON.stringify(entry));
-    await Bun.$`mv ${temp} ${path}`.quiet();
+    await writeFile(temp, JSON.stringify(entry));
+    await rename(temp, path);
   } catch {
     // Cache writes are best-effort: losing one never changes a result.
   }
@@ -91,5 +104,7 @@ export const TTL = {
 export async function clearCache(namespace?: string): Promise<void> {
   // Kept tiny on purpose: only used by tests and the CLI's --clear-cache flag.
   const target = namespace ? `${cacheDir()}/${namespace}` : cacheDir();
-  await Bun.$`rm -rf ${target}`.nothrow().quiet();
+  await rm(target, { recursive: true, force: true }).catch(() => {
+    // Nothing to clear.
+  });
 }

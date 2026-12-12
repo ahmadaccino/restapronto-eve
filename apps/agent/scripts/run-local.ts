@@ -15,8 +15,9 @@ if (!(await Bun.file(`${appDir}/.env.local`).exists())) {
   process.exit(1);
 }
 
-// `bun --bun x eve` keeps the agent on Bun: its lib code uses Bun.file / Bun.$,
-// and the deployed app runs on the Vercel Bun runtime.
+// `bun --bun x eve` keeps the local dev server on Bun for speed. The lib code
+// is runtime-agnostic now (node:fs / node:crypto), because the deployed app runs
+// on Vercel's Node.js function runtime.
 const proc = Bun.spawn(
   [
     process.execPath,

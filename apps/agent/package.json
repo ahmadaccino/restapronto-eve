@@ -2,10 +2,13 @@
   "name": "@rp/agent",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "eve": "bun node_modules/eve/bin/eve.js",
     "dev": "varlock run -- bun node_modules/eve/bin/eve.js dev",
-    "build": "bun node_modules/eve/bin/eve.js build",
+    "build": "node node_modules/eve/bin/eve.js build",
     "start": "varlock run -- bun node_modules/eve/bin/eve.js start",
     "env:check": "varlock load",
     "test": "bun --bun x vitest run",

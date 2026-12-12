@@ -1,3 +1,6 @@
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 import { env } from "./env.js";
 
 /**
@@ -27,7 +30,12 @@ export interface StateStore {
 }
 
 function stateDir(): string {
-  return env.RP_STATE_DIR ?? `${process.cwd()}/.eve/poc-state`;
+  if (env.RP_STATE_DIR) return env.RP_STATE_DIR;
+  // Vercel mounts the deployment read-only; /tmp is the only writable path.
+  // Production uses the Blob backend anyway, but a misconfigured deploy must
+  // not crash on a filesystem write.
+  if (process.env.VERCEL) return `${tmpdir()}/rp-state`;
+  return `${process.cwd()}/.eve/poc-state`;
 }
 
 class FileStore implements StateStore {
@@ -40,33 +48,33 @@ class FileStore implements StateStore {
 
   async read<T>(key: string): Promise<T | undefined> {
     try {
-      const file = Bun.file(this.pathFor(key));
-      if (!(await file.exists())) return undefined;
-      return (await file.json()) as T;
+      return JSON.parse(await readFile(this.pathFor(key), "utf8")) as T;
     } catch {
       return undefined;
     }
   }
 
   async write(key: string, value: unknown): Promise<void> {
-    // Bun.write creates the parent directory on the way in.
-    await Bun.write(this.pathFor(key), JSON.stringify(value, null, 2));
+    const path = this.pathFor(key);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify(value, null, 2));
   }
 
   async remove(key: string): Promise<void> {
     try {
-      await Bun.file(this.pathFor(key)).delete();
+      await rm(this.pathFor(key));
     } catch {
       // Already gone.
     }
   }
 
   async keys(prefix: string): Promise<string[]> {
+    const dir = `${stateDir()}/${prefix.replace(/^\/+|\/+$/g, "")}`;
     try {
-      const glob = new Bun.Glob("*.json").scanSync({
-        cwd: `${stateDir()}/${prefix.replace(/^\/+|\/+$/g, "")}`,
-      });
-      return [...glob].map((name) => `${prefix.replace(/\/+$/, "")}/${name.slice(0, -".json".length)}`);
+      const names = await readdir(dir);
+      return names
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => `${prefix.replace(/\/+$/, "")}/${name.slice(0, -".json".length)}`);
     } catch {
       return [];
     }

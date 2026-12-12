@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cacheKey, readCache, writeCache, TTL } from "../src/live/cache.js";
+import { tmpdir } from "node:os";
+import { cacheDir, cacheKey, clearCache, readCache, writeCache, TTL } from "../src/live/cache.js";
 import {
   parseOverpass,
   placeToCandidate,
@@ -105,6 +106,41 @@ describe("cache", () => {
     expect(await readCache<{ hello: string }>("t", key)).toEqual({ hello: "world" });
     await writeCache("t", key, { hello: "stale" }, -1);
     expect(await readCache("t", key)).toBeUndefined();
+  });
+
+  it("writes under the temp dir on Vercel, where the deployment root is read-only", async () => {
+    const saved = {
+      VERCEL: process.env.VERCEL,
+      RP_CACHE_DIR: process.env.RP_CACHE_DIR,
+    };
+    try {
+      delete process.env.RP_CACHE_DIR;
+      process.env.VERCEL = "1";
+      expect(cacheDir()).toBe(`${tmpdir()}/rp-cache`);
+
+      const key = cacheKey(["vercel", 1]);
+      await writeCache("vercel-probe", key, { ok: true }, 50);
+      expect(await readCache("vercel-probe", key)).toEqual({ ok: true });
+    } finally {
+      await clearCache("vercel-probe");
+      if (saved.VERCEL === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = saved.VERCEL;
+      if (saved.RP_CACHE_DIR === undefined) delete process.env.RP_CACHE_DIR;
+      else process.env.RP_CACHE_DIR = saved.RP_CACHE_DIR;
+    }
+  });
+
+  it("never throws when the cache directory cannot be written", async () => {
+    const saved = process.env.RP_CACHE_DIR;
+    process.env.RP_CACHE_DIR = "/dev/null/rp-cache";
+    try {
+      const key = cacheKey(["read-only", 1]);
+      await expect(writeCache("probe", key, { nope: true }, 50)).resolves.toBeUndefined();
+      expect(await readCache("probe", key)).toBeUndefined();
+    } finally {
+      if (saved === undefined) delete process.env.RP_CACHE_DIR;
+      else process.env.RP_CACHE_DIR = saved;
+    }
   });
 
   it("keys on the inputs, not on call order", () => {

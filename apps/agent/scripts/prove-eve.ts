@@ -139,9 +139,10 @@ async function collect(stream: ReadableStream<Uint8Array>, logs: string[]): Prom
 
 function startServer(): ServerHandle {
   // Run eve's CLI with Bun itself (not the .bin shell shim, whose node shebang
-  // would put it on Node): `eve start` spawns the built server with
-  // process.execPath, so the server only gets the Bun global if this process is
-  // Bun. The app's Bun.file / Bun.$ code and the Vercel Bun runtime both need it.
+  // would put it on Node), so `eve start` spawns the local server with Bun: it
+  // boots faster. The lib code is runtime-agnostic (node:fs / node:crypto), so
+  // this is a local convenience, not a requirement — production runs on
+  // Vercel's Node.js runtime.
   const child = Bun.spawn([process.execPath, "./node_modules/eve/bin/eve.js", "start"], {
     cwd: `${import.meta.dir}/..`,
     env: {
