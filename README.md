@@ -268,6 +268,9 @@ BOARD_GROUP_ID=grp_xxx bun apps/web/scripts/screenshots.ts
 
 # 3. the ranker alone, against the fixture
 bun run rank
+
+# 4. the 1200×630 share card in `apps/web/public/og.png`, after copy or brand changes
+bun apps/web/scripts/og-image.ts
 ```
 
 `POST /eve/v1/console` drives the whole chat path with no provider:

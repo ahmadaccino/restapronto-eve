@@ -13,6 +13,12 @@ const BOT_NUMBER = process.env.NEXT_PUBLIC_BOT_NUMBER?.trim() || "+1 (929) 364-9
 export const site = {
   name: "Restapronto",
   wordmark: "restapronto",
+  /**
+   * The origin used for canonical and share links. A page can be reached
+   * through the tunnel or a preview alias; this is the one address we want
+   * crawlers and link previews to remember.
+   */
+  url: "https://restapronto.com",
   title: "Restapronto · Group dinner, finally decided",
   description:
     "Add restapronto to your group chat. Everyone taps one link with their cravings, diet and budget, and it posts real restaurants that work for every single person.",
@@ -27,6 +33,16 @@ export const site = {
   contactCard: "/pronto.vcf",
   /** The board on this same site, so the footer link stays in the product. */
   boardUrl: "/r/grp_FF9EDQ2BA8PC",
+  /**
+   * The share card for every page. `1200×630` is what every crawler crops to,
+   * and the file is rendered from the real brand type by `scripts/og-image.ts`.
+   */
+  ogImage: {
+    path: "/og.png",
+    width: 1200,
+    height: 630,
+    alt: "restapronto — group dinner, finally decided",
+  },
   formLink: "restapronto.com/f/grp_7k2m",
 } as const
 

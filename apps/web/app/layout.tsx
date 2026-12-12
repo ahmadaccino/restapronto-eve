@@ -3,11 +3,17 @@ import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/outfit";
 import "./globals.css";
 import { site } from "@/config/site";
+import { shareMetadata } from "@/lib/share-metadata";
 
 export const metadata: Metadata = {
-  title: site.title,
-  description: site.description,
-  openGraph: { type: "website", title: site.title },
+  /** Makes every relative canonical and share URL below an absolute one. */
+  metadataBase: new URL(site.url),
+  ...shareMetadata({
+    title: site.title,
+    description: site.description,
+    path: "/",
+  }),
+  applicationName: site.name,
   formatDetection: { telephone: false },
 };
 

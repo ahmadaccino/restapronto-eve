@@ -1,9 +1,13 @@
+import { cache } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, MapPin, Route, Sparkles } from "lucide-react";
+import { formatMinutes, shownMinutes } from "@rp/ranker";
 import { ENV } from "varlock/env";
 
 import { BrandMark, Page } from "@/components/app-shell";
 import { Band } from "@/components/ui/band";
+import { shareMetadata } from "@/lib/share-metadata";
 import { cn } from "cn";
 
 export const instant = false;
@@ -70,7 +74,13 @@ interface Board {
   };
 }
 
-async function fetchBoard(groupId: string): Promise<Board | null> {
+/**
+ * The board JSON from the agent.
+ *
+ * `cache()` keeps the metadata pass and the render pass to one request: a
+ * link preview and a reader must never see two different boards.
+ */
+const fetchBoard = cache(async (groupId: string): Promise<Board | null> => {
   const base = (ENV.AGENT_BASE_URL ?? "http://127.0.0.1:2000").replace(/\/+$/, "");
   try {
     const response = await fetch(`${base}/eve/v1/taste/result?groupId=${encodeURIComponent(groupId)}`, {
@@ -81,13 +91,61 @@ async function fetchBoard(groupId: string): Promise<Board | null> {
   } catch {
     return null;
   }
-}
+});
 
 const TIER_STYLE: Record<"S" | "A" | "B", { badge: string; label: string }> = {
   S: { badge: "bg-black text-white", label: "Fits everyone" },
   A: { badge: "bg-primary text-white", label: "Strong, one small catch" },
   B: { badge: "bg-black/8 text-black", label: "Workable" },
 };
+
+/**
+ * The link preview for a board.
+ *
+ * A shared board should say which place won and for how many people, not repeat
+ * the landing page title — that is the difference between a link a group taps
+ * and a link they scroll past. A group whose board is still cooking gets its own
+ * honest card instead of a 404.
+ */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ groupId: string }>;
+}): Promise<Metadata> {
+  const { groupId } = await params;
+  const path = `/r/${groupId}`;
+  const board = await fetchBoard(groupId);
+
+  if (!board) {
+    return shareMetadata({
+      title: "The board is still cooking",
+      description:
+        "The group's picks land here as soon as everyone has tapped the form — one tap each, then real restaurants that work for every person.",
+      path,
+    });
+  }
+
+  const { result } = board;
+  const people = result.meta.people;
+  const peopleLabel = `${people} ${people === 1 ? "person" : "people"}`;
+  const top = result.tiers.flatMap((tier) => tier.entries)[0];
+
+  if (!top) {
+    return shareMetadata({
+      title: `No place clears every rule for ${peopleLabel}`,
+      description: `The board for ${peopleLabel} shows exactly which diet, budget or travel rule ruled each place out.`,
+      path,
+    });
+  }
+
+  return shareMetadata({
+    title: `${top.name} for ${peopleLabel}`,
+    description: `${top.tier}-tier pick for ${peopleLabel} — worst trip ${formatMinutes(
+      result.midpoint.maxMinutes,
+    )}, and ${result.meta.candidatesOut} of ${result.meta.candidatesIn} places cleared every diet, budget and travel rule.`,
+    path,
+  });
+}
 
 export default async function ResultsPage({ params }: { params: Promise<{ groupId: string }> }) {
   const { groupId } = await params;
@@ -183,7 +241,7 @@ function BoardView({ board }: { board: Board }) {
 
           <p className="mt-u-24 max-w-[38rem] fs-18 leading-[140%] text-(color:--sk-muted) mobile:mt-u-16 mobile:fs-16">
             Fair midpoint at {result.midpoint.lat.toFixed(4)}, {result.midpoint.lng.toFixed(4)}.
-            Worst one-way trip: {Math.round(result.midpoint.maxMinutes)} min.
+            Worst one-way trip: {formatMinutes(result.midpoint.maxMinutes)}.
             {discovery
               ? ` ${discovery.candidates} live places from OpenStreetMap, ${discovery.menus} with a scraped menu.`
               : " Restaurant data: demo fixture."}
@@ -369,7 +427,8 @@ function EntryCard({ entry }: { entry: Entry }) {
             </span>
             <p className="fs-14 leading-[140%] text-black/50 mobile:fs-13">
               <span className="font-semibold text-black">{person.name}</span>{" "}
-              <span className="text-black/25">·</span> {Math.round(person.minutes)} min{" "}
+              <span className="text-black/25">·</span>{" "}
+              {shownMinutes(person.minutes, person.reason)} min{" "}
               <span className="text-black/25">·</span> {person.reason}
             </p>
           </li>
