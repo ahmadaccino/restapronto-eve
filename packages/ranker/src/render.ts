@@ -1,3 +1,4 @@
+import { roundMinutes } from "./minutes.js";
 import type { RankResult, RankedRestaurant } from "./types.js";
 
 /**
@@ -79,7 +80,7 @@ export function renderRankResult(result: RankResult, options: { width?: number }
 export function formatMinutes(value: number): string {
   if (!Number.isFinite(value)) return "no route";
   if (value < 1) return "<1 min";
-  return `${Math.round(value)} min`;
+  return `${roundMinutes(value)} min`;
 }
 
 /** Compact version for a chat message, where long lines get clipped by the client. */

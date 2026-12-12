@@ -128,24 +128,29 @@ export async function rank(
       conflictTolerated: filter.toleratedConflict
         ? `${filter.toleratedConflict.person}: ${filter.toleratedConflict.cuisine} (${filter.toleratedConflict.detail})`
         : undefined,
-      people: people.map((person, personIndex) => ({
-        name: person.name,
-        minutes: round1(minutesByPerson[personIndex]),
-        score: personScores[personIndex].score,
-        reason: explainPerson(
-          analysis,
-          person,
-          minutesByPerson[personIndex],
-          personScores[personIndex],
-          filter.toleratedConflict?.person === person.name
-            ? {
-                cuisine: filter.toleratedConflict.cuisine,
-                detail: filter.toleratedConflict.detail,
-              }
-            : undefined,
-        ),
-        dietMatches: personScores[personIndex].signals.dietEvidence,
-      })),
+      people: people.map((person, personIndex) => {
+        // The badge prints `minutes`; the sentence is built from that same
+        // number, so one trip can never be rounded two different ways.
+        const reportedMinutes = round1(minutesByPerson[personIndex]);
+        return {
+          name: person.name,
+          minutes: reportedMinutes,
+          score: personScores[personIndex].score,
+          reason: explainPerson(
+            analysis,
+            person,
+            reportedMinutes,
+            personScores[personIndex],
+            filter.toleratedConflict?.person === person.name
+              ? {
+                  cuisine: filter.toleratedConflict.cuisine,
+                  detail: filter.toleratedConflict.detail,
+                }
+              : undefined,
+          ),
+          dietMatches: personScores[personIndex].signals.dietEvidence,
+        };
+      }),
     };
   };
 

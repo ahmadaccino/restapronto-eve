@@ -1,6 +1,7 @@
 export * from "./types.js";
 export { analyzeCandidate, applyHardFilters, satisfiesDiet, VIBE_VOCAB } from "./filters.js";
 export { groupScore, scorePerson } from "./scoring.js";
+export { roundMinutes, shownMinutes, statedMinutes } from "./minutes.js";
 export { fairMidpoint } from "./midpoint.js";
 export { rank } from "./rank.js";
 export {

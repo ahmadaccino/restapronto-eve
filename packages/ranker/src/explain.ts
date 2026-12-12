@@ -1,4 +1,5 @@
 import type { CandidateAnalysis } from "./filters.js";
+import { roundMinutes } from "./minutes.js";
 import type { PersonScore } from "./scoring.js";
 import type { Person } from "./types.js";
 
@@ -14,7 +15,8 @@ export function explainPerson(
   const candidate = analysis.candidate;
 
   if (Number.isFinite(minutes)) {
-    bits.push(`${Math.round(minutes)} min away (your limit ${person.maxMinutes})`);
+    // Same rule as the badge the board prints: one number, two places.
+    bits.push(`${roundMinutes(minutes)} min away (your limit ${person.maxMinutes})`);
   } else {
     bits.push("no road route from you");
   }
