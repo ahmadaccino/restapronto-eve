@@ -81,7 +81,7 @@ Built for the **eve Builder Challenge** (deadline Dec 11, 2026). Stack: eve 1.10
 | --- | --- |
 | `packages/ranker` | Ranking engine, live-data clients, CLI (`bun run rank`) |
 | `apps/agent` | eve agent: chat channel, durable workflow tool, taste API |
-| `apps/web` | Next.js landing, tap-only form, results board |
+| `apps/web` | Next.js landing, tap-only form, results board, `/chat` (unlinked and noindex for now) |
 | `artifacts/` | Playwright screenshots at 390 and 1440 |
 | `scripts/public-proxy.ts` | One public host for the local demo (`/eve/*` → agent, rest → web), on `Bun.serve` |
 
