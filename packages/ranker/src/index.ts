@@ -35,3 +35,18 @@ export {
   type MenuExtraction,
 } from "./firecrawl.js";
 export { DC_PEOPLE, DC_RESTAURANTS, KOSHER_STRICT_PERSON } from "./fixtures/dc.js";
+export type * from "./spots/types.js";
+export {
+  brandKey,
+  corridorRadiusKm,
+  corridorSamples,
+  isGenericName,
+  leanMidpoint,
+  mergeCandidates,
+  spanKm,
+  withinCorridor,
+} from "./spots/corridor.js";
+export { rankSpots, requestedDiets, sameLabel, type RankSpotsOptions } from "./spots/rank-spots.js";
+export { geocodeAddress, geocodePlace, townAt, type GeocodeOptions, type Town } from "./spots/geocode.js";
+export { closesLate, httpUrl, matchTerms, osmSpots, parseNominatimSpots, parseSpotElements, spotQuery } from "./spots/osm.js";
+export { searchQueries, searchWeb, type WebPage } from "./spots/web-search.js";
