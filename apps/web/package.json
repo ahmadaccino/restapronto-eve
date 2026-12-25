@@ -15,12 +15,15 @@
     "e2e:form": "bun scripts/e2e-form.ts"
   },
   "dependencies": {
+    "@ai-sdk/react": "^4.0.216",
     "@fontsource-variable/outfit": "^5.3.1",
     "@rp/ranker": "workspace:*",
     "@varlock/nextjs-integration": "^2.0.1",
+    "ai": "^7.1.20",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.89.0",
+    "maplibre-gl": "5",
     "motion": "^15.0.2",
     "next": "16.5.1",
     "radix-ui": "^1.8.4",

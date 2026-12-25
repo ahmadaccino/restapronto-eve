@@ -23,6 +23,7 @@
     "@chat-adapter/state-memory": "^4.47.0",
     "@rp/ranker": "workspace:*",
     "@vercel/blob": "^2.9.0",
+    "ai": "^7.1.20",
     "chat": "^4.47.0",
     "eve": "1.10.0",
     "varlock": "^1.26.0",
