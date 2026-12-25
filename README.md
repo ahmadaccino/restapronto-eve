@@ -81,9 +81,27 @@ Built for the **eve Builder Challenge** (deadline Dec 11, 2026). Stack: eve 1.10
 | --- | --- |
 | `packages/ranker` | Ranking engine, live-data clients, CLI (`bun run rank`) |
 | `apps/agent` | eve agent: chat channel, durable workflow tool, taste API |
-| `apps/web` | Next.js landing, tap-only form, results board, `/chat` (unlinked and noindex for now) |
+| `apps/web` | Next.js landing, tap-only form, results board, `/chat` and shared `/chat/<id>` (unlinked and noindex for now) |
 | `artifacts/` | Playwright screenshots at 390 and 1440 |
 | `scripts/public-proxy.ts` | One public host for the local demo (`/eve/*` → agent, rest → web), on `Bun.serve` |
+
+---
+
+## Shared chats
+
+A first message on `/chat` creates a stored chat and moves the page to
+`/chat/<id>`. Anyone with that link sees the same messages, cards and map, and
+can write after giving a name. The person who started it is asked for a name only
+once someone else has written.
+
+- `apps/agent/lib/chat-sessions.ts` keeps one JSON document per chat in the same
+  state store as the rounds, so production needs no new variables. Writes are
+  conditional and retried, so two people writing at once both land.
+- Each participant holds a secret token in `localStorage`; the server stores only
+  its hash.
+- Browsers poll every 3 seconds with `?sinceVersion=`. An answer keeps running if
+  the browser that asked goes away; Stop is sent through the session.
+- The link is the only access control: whoever has it can read the chat.
 
 ---
 

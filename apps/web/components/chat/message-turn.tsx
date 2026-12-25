@@ -1,16 +1,22 @@
 import { SearchProgress } from "@/components/chat/search-progress";
 import { SpotResults } from "@/components/chat/spot-results";
+import { relabel, type LabelNames } from "@/components/chat/labels";
 import { finishedResult, type ChatMessage } from "@/components/chat/types";
 
 export function MessageTurn({
   messages,
   live,
+  sender,
+  labels,
   selectedSpot,
   onOpenMap,
 }: {
   messages: ChatMessage[];
   /** This turn is still being answered. */
   live: boolean;
+  /** Who asked, once more than one person is writing. */
+  sender?: string;
+  labels: LabelNames;
   selectedSpot: string | null;
   onOpenMap: (searchId: string, spotId: string | null) => void;
 }) {
@@ -26,12 +32,16 @@ export function MessageTurn({
           if (part.type === "text") {
             if (!part.text) return null;
             return message.role === "user" ? (
-              <p
-                key={key}
-                className="max-w-[85%] self-end rounded-[22px] rounded-br-md bg-brand-soft px-4 py-2.5 text-base leading-snug break-words whitespace-pre-wrap"
-              >
-                {part.text}
-              </p>
+              <div key={key} className="flex max-w-[85%] flex-col items-end gap-1 self-end">
+                {sender && (
+                  <p data-testid="sender" className="max-w-full truncate px-2 text-sm font-semibold text-black/60">
+                    {sender}
+                  </p>
+                )}
+                <p className="max-w-full rounded-[22px] rounded-br-md bg-brand-soft px-4 py-2.5 text-base leading-snug break-words whitespace-pre-wrap">
+                  {part.text}
+                </p>
+              </div>
             ) : (
               <p key={key} className="max-w-[62ch] text-base leading-relaxed break-words whitespace-pre-wrap">
                 {part.text}
@@ -50,7 +60,7 @@ export function MessageTurn({
           return result ? (
             <SpotResults
               key={key}
-              result={result}
+              result={relabel(result, labels)}
               selectedSpot={selectedSpot}
               onOpenMap={(spotId) => onOpenMap(part.toolCallId, spotId)}
             />

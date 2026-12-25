@@ -6,7 +6,34 @@ export type ChatTools = {
   findSpotsBetween: { input: FindSpotsInput; output: FindSpotsOutput };
 };
 
-export type ChatMessage = UIMessage<never, UIDataTypes, ChatTools>;
+export interface ChatMetadata {
+  /** On questions: who wrote it. Missing on one this browser just sent. */
+  senderId?: string;
+  senderName?: string;
+  /** On answers: the question it belongs to. */
+  replyTo?: string;
+}
+
+export type ChatMessage = UIMessage<ChatMetadata, UIDataTypes, ChatTools>;
+
+export interface Participant {
+  id: string;
+  name: string | null;
+  role: "creator" | "member";
+  joinedAt: string;
+}
+
+/** Mirrors `PublicSession` in `apps/agent/lib/chat-sessions.ts`. */
+export interface SharedChat {
+  id: string;
+  creatorId: string;
+  participants: Participant[];
+  messages: ChatMessage[];
+  /** Questions still being answered, whoever asked. */
+  pending: { messageId: string; participantId: string; stopping?: boolean }[];
+  hasOtherParticipantMessage: boolean;
+  version: number;
+}
 export type FindSpotsPart = ToolUIPart<ChatTools>;
 
 /** The finished shortlist in a tool part, or undefined while it is still working. */
