@@ -1,29 +1,48 @@
+import { randomUUID } from "node:crypto";
 import {
+  consumeStream,
   convertToModelMessages,
   createUIMessageStreamResponse,
   isStepCount,
-  safeValidateUIMessages,
   streamText,
   tool,
   toUIMessageStream,
   type InferUITools,
+  type LanguageModel,
   type UIDataTypes,
   type UIMessage,
 } from "ai";
 import type { FindSpotsOutput } from "@rp/ranker";
 import { z } from "zod";
 import { chatModel } from "./chat-model.js";
+import {
+  ANSWER_TIMEOUT_MS,
+  finishAnswer,
+  getSession,
+  hasOtherParticipantMessage,
+  modelHistory,
+  startAnswer,
+  type ChatSession,
+} from "./chat-sessions.js";
 import { findSpots } from "./find-spots.js";
 
-const MAX_BODY_BYTES = 200_000;
-const MAX_MESSAGES = 30;
-const MAX_TEXT = 1_000;
+const STOP_CHECK_MS = 1_500;
+
+export const ChatRequestSchema = z.object({
+  sessionId: z.string(),
+  participantId: z.string(),
+  token: z.string().max(200),
+  message: z.object({
+    id: z.string().regex(/^[\w-]{1,64}$/),
+    text: z.string().trim().min(1).max(1_000),
+  }),
+});
 
 const FindSpotsInputSchema = z.object({
   origins: z
     .array(
       z.object({
-        label: z.string().min(1).max(40).describe('Who this is: "You" for the writer, otherwise a name or "Buddy"'),
+        label: z.string().min(1).max(40).describe('Who this is: a name when known, otherwise "You" for the writer or "Buddy"'),
         location: z.string().min(2).max(120).describe('Place with state or country, such as "Frankfort, IL"'),
       }),
     )
@@ -73,7 +92,15 @@ export const chatTools = {
   }),
 };
 
-export type ChatMessage = UIMessage<never, UIDataTypes, InferUITools<typeof chatTools>>;
+export interface ChatMetadata {
+  /** On questions: the participant who wrote it, and their name as of this read. */
+  senderId?: string;
+  senderName?: string;
+  /** On answers: the question it belongs to. */
+  replyTo?: string;
+}
+
+export type ChatMessage = UIMessage<ChatMetadata, UIDataTypes, InferUITools<typeof chatTools>>;
 
 const INSTRUCTIONS = `You are Restapronto. You find places to eat or drink that are fair for everyone meeting up.
 
@@ -87,63 +114,87 @@ After results, reply with one or two short plain sentences: name the top pick an
 
 Only help with finding places to eat or drink. Politely decline anything else.`;
 
-function badRequest(error: string, status = 400): Response {
-  return Response.json({ ok: false, error }, { status });
+/** What changes once more than one person is writing. */
+function instructionsFor(session: ChatSession): string {
+  if (!hasOtherParticipantMessage(session)) return INSTRUCTIONS;
+  return `${INSTRUCTIONS}
+
+Several people share this chat. Each message starts with its writer in brackets, such as "[Sam]: ". In this chat, never use "You" as a label: label a writer with the name in the brackets. When a writer says where they are, use their name for that location. Search only with people whose location was written in the chat, even if that is one person: never guess where someone is. A label such as "Buddy" is someone who may not be here: keep it, in searches and in replies, until a writer says it is them. When anyone asks for "closer to" a town, set leanToward to the label of the person located there, such as "Buddy". Never start a reply with a name in brackets, and refer to people by name.`;
 }
 
-/** Trims what the client may replay, so one request cannot grow without bound. */
-function tooLong(messages: UIMessage[]): boolean {
-  return messages.some(
-    (message) =>
-      message.role === "user" &&
-      message.parts.reduce((total, part) => total + (part.type === "text" ? part.text.length : 0), 0) > MAX_TEXT,
-  );
-}
+/**
+ * Answers one question in a shared chat.
+ *
+ * The search belongs to the chat, not to the browser that asked: closing the
+ * page, or switching apps to share the link, must not cost the others their
+ * answer. So a lost connection is ignored, and Stop arrives through the session.
+ */
+export async function handleChat(
+  input: z.infer<typeof ChatRequestSchema>,
+  waitUntil: (task: Promise<unknown>) => void,
+  model: LanguageModel | undefined = chatModel(),
+): Promise<Response> {
+  if (!model) return Response.json({ ok: false, error: "chat is not configured" }, { status: 503 });
 
-export async function handleChat(request: Request): Promise<Response> {
-  const model = chatModel();
-  if (!model) return badRequest("chat is not configured", 503);
+  const { sessionId, message } = input;
+  const { session, runId } = await startAnswer(sessionId, input, message);
 
-  const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES) return badRequest("conversation is too long, start a new one", 413);
-  let body: unknown;
+  const stopped = new AbortController();
+  const stopCheck = setInterval(() => {
+    void getSession(sessionId)
+      .then((latest) => {
+        const run = latest?.pending.find((entry) => entry.runId === runId);
+        if (latest && (!run || run.stopping)) stopped.abort();
+      })
+      .catch((error: Error) => console.warn(`[chat] stop check failed: ${error.message}`));
+  }, STOP_CHECK_MS);
+
+  const messages = modelHistory(session, message.id);
   try {
-    body = JSON.parse(raw);
-  } catch {
-    return badRequest("body must be JSON");
-  }
-  const parsed = await safeValidateUIMessages<ChatMessage>({
-    messages: (body as { messages?: unknown } | null)?.messages,
-  });
-  if (!parsed.success) return badRequest("invalid messages");
-  const messages = parsed.data;
-  if (messages.some((message) => message.role === "system")) return badRequest("invalid messages");
-  if (messages.length > MAX_MESSAGES) return badRequest("conversation is too long, start a new one", 413);
-  if (tooLong(messages)) return badRequest("message is too long", 413);
-
-  const result = streamText({
-    model,
-    instructions: INSTRUCTIONS,
-    messages: await convertToModelMessages(messages, { tools: chatTools, ignoreIncompleteToolCalls: true }),
-    tools: chatTools,
-    stopWhen: isStepCount(4),
-    temperature: 0.2,
-    abortSignal: request.signal,
-    onError: ({ error }) => console.error(`[chat] ${(error as Error).name}: ${(error as Error).message}`),
-  });
-
-  // `result.toUIMessageStreamResponse()` is deprecated in AI SDK 7; these are
-  // its documented replacements and produce the same stream.
-  return createUIMessageStreamResponse({
-    stream: toUIMessageStream({
-      stream: result.stream,
+    const result = streamText({
+      model,
+      instructions: instructionsFor(session),
+      messages: await convertToModelMessages(messages, { tools: chatTools, ignoreIncompleteToolCalls: true }),
       tools: chatTools,
-      sendReasoning: false,
-      onError: (error) =>
-        error instanceof Error && error.message.startsWith("Could not find")
-          ? error.message
-          : "Something went wrong while looking. Please try again.",
-    }),
-    headers: { "cache-control": "no-store, no-transform", "x-accel-buffering": "no" },
-  });
+      stopWhen: isStepCount(4),
+      temperature: 0.2,
+      abortSignal: AbortSignal.any([stopped.signal, AbortSignal.timeout(ANSWER_TIMEOUT_MS)]),
+      onError: ({ error }) => console.error(`[chat] ${(error as Error).name}: ${(error as Error).message}`),
+    });
+
+    // `result.toUIMessageStreamResponse()` is deprecated in AI SDK 7; these are
+    // its documented replacements and produce the same stream.
+    return createUIMessageStreamResponse({
+      stream: toUIMessageStream<typeof chatTools, ChatMessage>({
+        stream: result.stream,
+        tools: chatTools,
+        originalMessages: messages,
+        generateMessageId: () => `msg_${randomUUID()}`,
+        messageMetadata: () => ({ replyTo: message.id }),
+        sendReasoning: false,
+        onError: (error) =>
+          error instanceof Error && error.message.startsWith("Could not find")
+            ? error.message
+            : "Something went wrong while looking. Please try again.",
+        onEnd: async ({ responseMessage }) => {
+          clearInterval(stopCheck);
+          const answered = responseMessage.parts.some((part) => part.type !== "step-start");
+          await finishAnswer(sessionId, runId, answered ? responseMessage : undefined);
+        },
+      }),
+      // A second reader keeps the answer going to its end if the browser leaves.
+      consumeSseStream: ({ stream }) =>
+        waitUntil(
+          consumeStream({
+            stream,
+            onError: (error) => console.error(`[chat] stream failed: ${(error as Error).message}`),
+          }),
+        ),
+      headers: { "cache-control": "no-store, no-transform", "x-accel-buffering": "no" },
+    });
+  } catch (error) {
+    clearInterval(stopCheck);
+    await finishAnswer(sessionId, runId, undefined);
+    throw error;
+  }
 }
